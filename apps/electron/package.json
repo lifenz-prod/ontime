@@ -13,7 +13,7 @@
   "main": "src/main.js",
   "devDependencies": {
     "@electron/notarize": "^2.5.0",
-    "electron": "^31.2.0",
+    "electron": "^42.11.16",
     "electron-builder": "^24.13.3",
     "eslint": "catalog:",
     "eslint-config-prettier": "catalog:",

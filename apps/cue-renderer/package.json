@@ -16,7 +16,7 @@
     "node-syphon": "1.5.5"
   },
   "devDependencies": {
-    "electron": "44.7.0",
+    "electron": "42.11.16",
     "electron-builder": "^24.13.3",
     "eslint": "catalog:",
     "eslint-config-prettier": "catalog:",
