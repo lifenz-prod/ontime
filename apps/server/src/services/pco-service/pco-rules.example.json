@@ -1,24 +1,61 @@
 {
+  "enabled": false,
   "timezone": "Pacific/Auckland",
   "serviceTypeId": null,
+  "serviceTypeName": null,
 
   "preBoundaryTitleMatch": "prayer meeting",
   "preAnchor": "back-from-service",
-  "serviceNames": ["9am", "11am"],
-  "headersAsBlocks": true,
+  "serviceNames": ["9AM SERVICE", "11AM SERVICE"],
+  "headersBecome": "nothing",
 
+  "collapseSections": [
+    {
+      "name": "Praise & Worship",
+      "match": { "itemType": "header", "titleContains": "praise & worship" },
+      "title": "Praise & Worship",
+      "listContents": true,
+      "membersMatch": { "itemType": "song" }
+    }
+  ],
+
+  "mergeIntoPrevious": [{ "titleContains": "online pre service message" }],
   "ignoreItems": [],
-  "titleStrip": "\\s*//\\s*\\d{1,2}\\s*(am|pm)\\s*$",
+
+  "titleStrip": ["\\s*//\\s*\\d{1,2}\\s*(am|pm)\\s*$", "\\s*\\(\\s*\\d{1,2}:\\d{2}\\s*\\)"],
+  "normaliseTitleCase": true,
+  "titleWords": { "VID": "Vid" },
+  "splitIncluded": { "match": "\\s*\\(\\s*incl\\.?\\s+(.+?)\\s*\\)", "separator": "\\s*(?:&|,|\\band\\b)\\s*" },
+  "followOn": [
+    {
+      "name": "end of prayer meeting",
+      "match": { "titleContains": "prayer meeting" },
+      "title": "End Of Prayer Meeting",
+      "hold": 600000
+    }
+  ],
   "respectMasterExclusions": true,
+  "fixedDurationCarriesForward": true,
 
   "defaultEffect": {
     "timerType": "count-down",
     "countToEnd": true,
     "timeStrategy": "lock-end",
-    "endAction": "none"
+    "endAction": "none",
+    "isPublic": true
   },
 
   "timerRules": [
+    {
+      "name": "linked message",
+      "match": { "titleMatch": "^\\s*(message|sermon)\\b.*\\blink\\b" },
+      "effect": {
+        "title": "Message - LINK",
+        "timerType": "count-down",
+        "countToEnd": false,
+        "timeStrategy": "lock-duration"
+      }
+    },
     {
       "name": "message is a fixed-duration countdown",
       "match": { "titleMatch": "^\\s*(message|sermon)\\b" },
@@ -30,5 +67,18 @@
     }
   ],
 
-  "inferredEntries": []
+  "deriveRehearsalTimes": true,
+  "deriveTimedHeaders": true,
+  "leadIn": { "title": "Power On", "duration": 3600000 },
+
+  "inferredEntries": [
+    {
+      "name": "Coffee On",
+      "title": "Coffee On",
+      "section": "pre",
+      "anchor": "pre-start",
+      "offset": -2700000,
+      "duration": 300000
+    }
+  ]
 }

@@ -16,6 +16,7 @@ import { router as assetsRouter } from './assets/assets.router.js';
 import { router as abletonRouter } from './ableton/ableton.router.js';
 import { router as mittiRouter } from './mitti/mitti.router.js';
 import { router as timecodeRouter } from './timecode/timecode.router.js';
+import { router as pcoRouter } from './pco/pco.router.js';
 import { router as qlabRouter } from './qlab/qlab.router.js';
 import { router as serviceProfilesRouter } from './service-profiles/serviceProfiles.router.js';
 
@@ -34,6 +35,7 @@ appRouter.use('/session', sessionRouter);
 appRouter.use('/view-settings', viewSettingsRouter);
 appRouter.use('/report', reportRouter);
 appRouter.use('/assets', assetsRouter);
+appRouter.use('/pco', pcoRouter);
 appRouter.use('/qlab', qlabRouter);
 appRouter.use('/mitti', mittiRouter);
 appRouter.use('/ableton', abletonRouter);

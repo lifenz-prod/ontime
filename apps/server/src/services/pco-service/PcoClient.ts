@@ -161,7 +161,10 @@ export class PcoClient {
         includedById.set(`${resource.type}:${resource.id}`, resource);
       }
 
-      if (page.links?.next) {
+      // an empty page ends the walk even when a next cursor is offered: PCO keeps
+      // handing out `links.next` past the end of some lists, and following it to
+      // MAX_PAGES burns through the rate limit and costs minutes
+      if (page.links?.next && page.data.length > 0) {
         nextUrl = page.links.next;
         continue;
       }
@@ -177,7 +180,17 @@ export class PcoClient {
     return { data, included: [...includedById.values()], pages: pages + 1 };
   }
 
-  /** Cheap call used to verify a credential pair works */
+  /**
+   * Cheapest authenticated call there is: one page, one row.
+   * Used to check a token pair before saving it, where walking 329 service types
+   * would make the settings panel sit there for four seconds to learn nothing more.
+   * @throws PcoError when the pair is rejected
+   */
+  async checkAuth(): Promise<void> {
+    await this.request<PcoCollection<PcoServiceType>>('/service_types', { per_page: 1 });
+  }
+
+  /** Verifies a pair and returns what it can see */
   async verify(): Promise<{ serviceTypes: PcoServiceType[] }> {
     return { serviceTypes: await this.getServiceTypes() };
   }
@@ -194,6 +207,25 @@ export class PcoClient {
   async getFuturePlans(serviceTypeId: string, limit = 10): Promise<PcoPlan[]> {
     const { data } = await this.requestAll<PcoPlan>(`/service_types/${serviceTypeId}/plans`, {
       filter: 'future',
+      order: 'sort_date',
+    });
+    return data.slice(0, limit);
+  }
+
+  /**
+   * Plans from a calendar date onwards, soonest first.
+   *
+   * Preferred over `filter=future` for "the next plan", because the boundary is the
+   * whole question on a Sunday morning: `after` is inclusive, verified live --
+   * `after=2026-08-23` returns the plan dated 2026-08-23 -- whereas whether
+   * `future` still counts today's plan is not something the API documents.
+   *
+   * @param fromDateKey YYYY-MM-DD in the organisation's timezone
+   */
+  async getPlansFrom(serviceTypeId: string, fromDateKey: string, limit = 10): Promise<PcoPlan[]> {
+    const { data } = await this.requestAll<PcoPlan>(`/service_types/${serviceTypeId}/plans`, {
+      filter: 'after',
+      after: fromDateKey,
       order: 'sort_date',
     });
     return data.slice(0, limit);
@@ -290,8 +322,22 @@ const MONTHS = [
 
 /**
  * The plan's date as YYYY-MM-DD.
- * `sort_date` is authoritative; the `dates` string is a last resort because it is
- * localised prose ("August 23, 2026").
+ *
+ * `sort_date` is authoritative and is read AS WRITTEN, not converted. It looks like
+ * a UTC instant and is not one: PCO stamps it with the organisation's local wall
+ * clock and appends a spurious `Z`. Verified against two live service types on the
+ * same Sunday --
+ *
+ *   Central AM  sort_date 2026-08-23T09:00:00Z   service starts_at 2026-08-22T21:00:00Z
+ *   Central PM  sort_date 2026-08-23T18:00:00Z   service starts_at 2026-08-23T06:00:00Z
+ *
+ * -- both of which are 9am and 6pm Auckland on the 23rd. Putting `sort_date`
+ * through a timezone conversion moves the evening service to the 24th, so do not
+ * "fix" this by converting it. `PlanTime.starts_at` above IS a real UTC instant and
+ * is converted, in pcoTime.ts.
+ *
+ * The `dates` string is a last resort, and is also already local prose
+ * ("August 23, 2026").
  */
 export function planDateKey(plan: PcoPlan): string | null {
   const sortDate = plan.attributes.sort_date;

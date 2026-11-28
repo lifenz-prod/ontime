@@ -65,6 +65,35 @@ export type {
 } from './definitions/core/Timecode.type.js';
 
 // ---> QLab
+export type {
+  PcoCollapseRule,
+  PcoCredentialSource,
+  PcoCredentialsRequest,
+  PcoFollowOnRule,
+  PcoHeaderHandling,
+  PcoImportRequest,
+  PcoImportResult,
+  PcoInferredEntry,
+  PcoItemDisposition,
+  PcoItemImportAs,
+  PcoItemType,
+  PcoKnownItem,
+  PcoKnownItems,
+  PcoLeadIn,
+  PcoPinnedServiceType,
+  PcoPlanSheet,
+  PcoPlanSheetItem,
+  PcoPlanSheetSource,
+  PcoPlanSummary,
+  PcoRuleEffect,
+  PcoRuleMatch,
+  PcoRules,
+  PcoServicePosition,
+  PcoServiceTypeSummary,
+  PcoSplitRule,
+  PcoStatus,
+  PcoTimerRule,
+} from './definitions/core/Pco.type.js';
 export type { QlabState, QlabSettings } from './definitions/core/Qlab.type.js';
 
 // ---> Service Profiles
@@ -132,6 +161,7 @@ export {
 } from './definitions/runtime/RuntimeStore.js';
 export type {
   RundownSource,
+  RundownSourceOrigin,
   RundownSourceProvider,
   RundownSourcesState,
 } from './definitions/runtime/RundownSources.type.js';

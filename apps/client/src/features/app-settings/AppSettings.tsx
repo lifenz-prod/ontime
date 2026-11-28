@@ -9,6 +9,7 @@ import FeatureSettingsPanel from './panel/feature-settings-panel/FeatureSettings
 import GeneralPanel from './panel/general-panel/GeneralPanel';
 import MittiPanel from './panel/mitti-panel/MittiPanel';
 import NetworkLogPanel from './panel/network-panel/NetworkLogPanel';
+import PcoPanel from './panel/pco-panel/PcoPanel';
 import ProjectPanel from './panel/project-panel/ProjectPanel';
 import QlabPanel from './panel/qlab-panel/QlabPanel';
 import ServiceProfilesPanel from './panel/service-profiles-panel/ServiceProfilesPanel';
@@ -35,6 +36,7 @@ export default function AppSettings() {
           {panel === 'feature_settings' && <FeatureSettingsPanel location={location} />}
           {panel === 'sources' && <SourcesPanel location={location} onClose={close} />}
           {panel === 'automation' && <AutomationPanel location={location} />}
+          {panel === 'pco' && <PcoPanel location={location} />}
           {panel === 'qlab' && <QlabPanel />}
           {panel === 'mitti' && <MittiPanel />}
           {panel === 'ableton' && <AbletonPanel />}

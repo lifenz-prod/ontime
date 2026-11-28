@@ -63,10 +63,10 @@ export const countdownStatePlaceholder: RuntimeStore['countdown'] = {
 };
 
 export const rundownSourcesPlaceholder: RuntimeStore['rundownSources'] = {
-  provider: null,
-  containerId: null,
   sources: [],
+  providers: [],
   loaded: null,
+  loadedProvider: null,
   loading: false,
   error: null,
   revision: 0,
