@@ -1013,16 +1013,22 @@ describe('linking each entry to the one above it', () => {
     expect(above.timeEnd).toBe(doors.timeStart);
   });
 
-  it('leaves the mirrored service unlinked at its first entry and linked after it', () => {
+  it('leaves the mirrored service unlinked at its head and linked after it', () => {
     const result = build();
     const mirrored = regenerateInstances(result.rundown, result.serviceProfiles);
     const eleven = mirrored
       .filter((entry) => entry.generatedFor === result.serviceProfiles.services[1].id)
       .filter(isOntimeEvent);
 
-    // linking it would drag the 11am back to the end of the 9am
-    expect(eleven[0].linkStart).toBeNull();
-    expect(eleven.slice(1).every((event) => event.linkStart !== null)).toBe(true);
+    // the generated section opens with the blank lead-in cue counting down to its
+    // first real cue, and linking either of them would drag the 11am back to the
+    // end of the 9am
+    const [leadIn, firstCue] = eleven;
+    expect(leadIn).toMatchObject({ title: '', linkStart: null });
+    expect(firstCue).toMatchObject({ title: 'Doors Open', linkStart: null });
+    expect(leadIn.timeEnd).toBe(firstCue.timeStart);
+
+    expect(eleven.slice(2).every((event) => event.linkStart !== null)).toBe(true);
   });
 
   it('points every link at an entry that is actually in the rundown', () => {
