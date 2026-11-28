@@ -1,4 +1,5 @@
 import type {
+  AbletonSettings,
   AutomationSettings,
   CustomFields,
   MittiSettings,
@@ -7,6 +8,7 @@ import type {
   QlabSettings,
   ServiceProfiles,
   Settings,
+  TimecodeSettings,
   URLPreset,
   ViewSettings,
 } from '../index.js';
@@ -21,5 +23,7 @@ export type DatabaseModel = {
   automation: AutomationSettings;
   qlab: QlabSettings;
   mitti: MittiSettings;
+  ableton: AbletonSettings;
+  timecode: TimecodeSettings;
   serviceProfiles: ServiceProfiles;
 };

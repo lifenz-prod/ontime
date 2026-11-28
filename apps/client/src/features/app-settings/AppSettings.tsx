@@ -2,6 +2,7 @@ import { ErrorBoundary } from '@sentry/react';
 
 import { useKeyDown } from '../../common/hooks/useKeyDown';
 
+import AbletonPanel from './panel/ableton-panel/AbletonPanel';
 import AboutPanel from './panel/about-panel/AboutPanel';
 import AutomationPanel from './panel/automations-panel/AutomationPanel';
 import FeatureSettingsPanel from './panel/feature-settings-panel/FeatureSettingsPanel';
@@ -13,6 +14,7 @@ import QlabPanel from './panel/qlab-panel/QlabPanel';
 import ServiceProfilesPanel from './panel/service-profiles-panel/ServiceProfilesPanel';
 import ShutdownPanel from './panel/shutdown-panel/ShutdownPanel';
 import SourcesPanel from './panel/sources-panel/SourcesPanel';
+import TimecodePanel from './panel/timecode-panel/TimecodePanel';
 import PanelContent from './panel-content/PanelContent';
 import PanelList from './panel-list/PanelList';
 import useAppSettingsNavigation from './useAppSettingsNavigation';
@@ -35,6 +37,8 @@ export default function AppSettings() {
           {panel === 'automation' && <AutomationPanel location={location} />}
           {panel === 'qlab' && <QlabPanel />}
           {panel === 'mitti' && <MittiPanel />}
+          {panel === 'ableton' && <AbletonPanel />}
+          {panel === 'timecode' && <TimecodePanel />}
           {panel === 'service_profiles' && <ServiceProfilesPanel />}
           {panel === 'network' && <NetworkLogPanel location={location} />}
           {panel === 'about' && <AboutPanel />}

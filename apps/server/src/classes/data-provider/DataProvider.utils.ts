@@ -14,6 +14,8 @@ export function safeMerge(existing: DatabaseModel, newData: Partial<DatabaseMode
     automation = existing.automation,
     qlab = existing.qlab,
     mitti = existing.mitti,
+    ableton = existing.ableton,
+    timecode = existing.timecode,
     serviceProfiles = existing.serviceProfiles,
   } = newData;
 
@@ -28,6 +30,8 @@ export function safeMerge(existing: DatabaseModel, newData: Partial<DatabaseMode
     automation: { ...existing.automation, ...automation },
     qlab: { ...existing.qlab, ...qlab },
     mitti: { ...existing.mitti, ...mitti },
+    ableton: { ...existing.ableton, ...ableton },
+    timecode: { ...existing.timecode, ...timecode },
     serviceProfiles: serviceProfiles ?? existing.serviceProfiles,
   };
 }
