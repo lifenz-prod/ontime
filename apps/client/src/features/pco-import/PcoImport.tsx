@@ -1,5 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { IoArrowBack, IoDownloadOutline, IoRefresh } from 'react-icons/io5';
+import {
+  IoArrowBack,
+  IoCheckmark,
+  IoDownloadOutline,
+  IoOptionsOutline,
+  IoRefresh,
+  IoSwapHorizontal,
+} from 'react-icons/io5';
 import { Link } from 'react-router-dom';
 import { Button, IconButton, Select } from '@chakra-ui/react';
 import type { PcoImportResult, PcoPlanSummary, PcoRuleEffect, PcoRules } from 'ontime-types';
@@ -18,9 +25,14 @@ import { ontimeQueryClient } from '../../common/queryClient';
 import {
   hasServiceTypeEffect,
   serviceTypeEffectFor,
+  serviceTypeRulesOf,
+  withoutServiceTypeRules,
   withServiceTypeEffect,
 } from '../app-settings/panel/pco-panel/pcoRuleUtils';
 
+import PcoImportConfirm from './PcoImportConfirm';
+import PcoMorning from './PcoMorning';
+import { buildMorning, morningSpan } from './pcoMorningUtils';
 import PcoRunSheet from './PcoRunSheet';
 
 import style from './PcoImport.module.scss';
@@ -32,15 +44,48 @@ function groupLabel(rules: PcoRules, serviceTypeId: string): string {
 }
 
 /**
- * Choosing a plan and saying what the import should do with each of its items.
+ * "Sunday" rather than "6 December", for a plan close enough that the weekday is
+ * how anybody would refer to it.
  *
- * Its own page rather than a settings section: this is an operator's task done
- * against a run sheet, not a preference, and it wants the width. The settings panel
- * keeps the connection, the credentials and the pins.
+ * The list is a fortnight of dates arriving in morning/evening pairs, and picking
+ * the wrong half of a pair is the easiest mistake the page allows. Saying which
+ * one is the next one coming costs a word.
+ */
+function relativeDay(date: string): string | null {
+  const [year, month, day] = date.split('-').map(Number);
+  if (!year || !month || !day) {
+    return null;
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(year, month - 1, day);
+  const days = Math.round((target.getTime() - today.getTime()) / 86_400_000);
+
+  if (days < 0 || days > 6) {
+    return null;
+  }
+  if (days === 0) {
+    return 'Today';
+  }
+  if (days === 1) {
+    return 'Tomorrow';
+  }
+  return target.toLocaleDateString(undefined, { weekday: 'long' });
+}
+
+/**
+ * Choosing a plan and importing it.
  *
- * Every row change saves immediately, against the plan's **service type** -- so the
- * next Central AM plan opens with the same choices already made, and Central PM is
- * untouched by them.
+ * The page carries two jobs that want different things. Somebody importing this
+ * Sunday needs to pick a plan, read the morning and press one button; somebody
+ * setting a service type up needs a control on every row. They are not the same
+ * person and usually not the same week, so the first is what the page opens on and
+ * the second sits behind "Adjust what each item becomes".
+ *
+ * Every row change in the adjust view saves immediately, against the plan's
+ * **service type** -- so the next Central AM plan opens with the same choices
+ * already made, and Central PM is untouched by them. That outlives the import,
+ * which is why that view says so and offers to put it all back.
  */
 export default function PcoImport() {
   const { data: status } = usePcoStatus();
@@ -48,11 +93,17 @@ export default function PcoImport() {
   const { mutateAsync: saveRules, isPending: isSaving } = usePcoRulesMutation();
 
   const pinnedIds = useMemo(() => rules?.pinnedServiceTypes.map((pinned) => pinned.id) ?? [], [rules]);
-  const { data: plans, isFetching: isLoadingPlans, refetch: refetchPlans } = usePcoPlans(pinnedIds, pinnedIds.length > 0);
+  const {
+    data: plans,
+    isFetching: isLoadingPlans,
+    refetch: refetchPlans,
+  } = usePcoPlans(pinnedIds, pinnedIds.length > 0);
 
   const [selected, setSelected] = useState<PcoPlanSummary | null>(null);
+  const [view, setView] = useState<'import' | 'adjust'>('import');
   const [isRefreshingSheet, setIsRefreshingSheet] = useState(false);
   const [targetDate, setTargetDate] = useState<string>('');
+  const [isConfirming, setIsConfirming] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [result, setResult] = useState<PcoImportResult | null>(null);
   const [error, setError] = useState('');
@@ -72,11 +123,22 @@ export default function PcoImport() {
     return [...groups.entries()].sort(([a], [b]) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)));
   }, [plans, rules]);
 
+  /** the cues the import will write, with the run sheet rows folded into them */
+  const morning = useMemo(() => (sheet ? buildMorning(sheet.items) : null), [sheet]);
+
   const choosePlan = (plan: PcoPlanSummary) => {
     setSelected(plan);
     setTargetDate('');
     setResult(null);
     setError('');
+    setView('import');
+  };
+
+  const changePlan = () => {
+    setSelected(null);
+    setResult(null);
+    setError('');
+    setView('import');
   };
 
   /**
@@ -89,27 +151,23 @@ export default function PcoImport() {
   const writeQueue = useRef<Promise<void>>(Promise.resolve());
 
   /**
-   * A row change writes a rule and re-reads the sheet, because the rules decide what
-   * every other row says: turning one item into a block can change nothing else, but
-   * a rename or a fold can, and a sheet showing one thing while the import does
-   * another is the failure worth avoiding.
+   * A rules change re-reads the sheet, because the rules decide what every other row
+   * says: turning one item into a block can change nothing else, but a rename or a
+   * fold can, and a sheet showing one thing while the import does another is the
+   * failure worth avoiding.
    *
    * The re-read is cheap -- the server holds the plan while it is being worked
    * through, so only the rules are applied again -- which is what lets the controls
    * stay live instead of greying out between every change.
    */
-  const changeItem = useCallback(
-    (title: string, effect: PcoRuleEffect) => {
-      if (!selected) {
-        return writeQueue.current;
-      }
-
+  const writeRules = useCallback(
+    (transform: (current: PcoRules) => PcoRules) => {
       const write = async () => {
         const current = ontimeQueryClient.getQueryData<PcoRules>(PCO_RULES);
         if (!current) {
           return;
         }
-        const next = withServiceTypeEffect(current, selected.serviceTypeId, title, effect);
+        const next = transform(current);
         setError('');
         // the badge and the reset button answer at once; the save confirms it
         ontimeQueryClient.setQueryData(PCO_RULES, next);
@@ -125,8 +183,25 @@ export default function PcoImport() {
       writeQueue.current = writeQueue.current.then(write, write);
       return writeQueue.current;
     },
-    [selected, saveRules],
+    [saveRules],
   );
+
+  const changeItem = useCallback(
+    (title: string, effect: PcoRuleEffect) => {
+      if (!selected) {
+        return writeQueue.current;
+      }
+      return writeRules((current) => withServiceTypeEffect(current, selected.serviceTypeId, title, effect));
+    },
+    [selected, writeRules],
+  );
+
+  const resetServiceType = useCallback(() => {
+    if (!selected) {
+      return writeQueue.current;
+    }
+    return writeRules((current) => withoutServiceTypeRules(current, selected.serviceTypeId));
+  }, [selected, writeRules]);
 
   /** goes back to Planning Center for the plan itself, which is otherwise held */
   const refreshSheet = async () => {
@@ -171,19 +246,21 @@ export default function PcoImport() {
         ...(targetDate ? { targetDate } : {}),
       });
       setResult(imported);
+      setIsConfirming(false);
       // the rundown, custom fields and service profiles have all been replaced
       await invalidateAllCaches();
     } catch (maybeError) {
+      setIsConfirming(false);
       setError(maybeAxiosError(maybeError));
     } finally {
       setIsImporting(false);
     }
   };
 
-  const importable = sheet?.items.filter(
-    (item) => item.disposition === 'event' || item.disposition === 'block',
-  ).length;
   const days = sheet?.availableDays.filter((day) => day.hasServices) ?? [];
+  const customisedCount = rules && selected ? serviceTypeRulesOf(rules, selected.serviceTypeId).length : 0;
+  const planLabel = selected ? `${selected.serviceTypeName}, ${sheet?.dates || selected.dates || selected.date}` : '';
+  const span = morning ? morningSpan(morning) : '';
 
   return (
     <div className={style.page}>
@@ -194,7 +271,7 @@ export default function PcoImport() {
         </Button>
       </div>
       <div className={style.subtitle}>
-        Importing replaces the rundown and the service profiles, and is refused while a show is running.
+        Build the rundown for a Sunday from its Planning Center plan. You cannot import while a show is running.
       </div>
 
       {status && !status.hasCredentials && (
@@ -204,76 +281,78 @@ export default function PcoImport() {
       )}
       {status?.hasCredentials && status.error && <div className={style.error}>{status.error}</div>}
 
-      <section className={style.section}>
-        <div className={style.sectionTitle}>
-          <span className={style.step}>1</span>
-          Choose a plan
-          <IconButton
-            size='xs'
-            variant='ontime-ghosted'
-            aria-label='Refresh the plan list'
-            icon={<IoRefresh />}
-            isLoading={isLoadingPlans}
-            onClick={() => refetchPlans()}
-          />
-        </div>
-        <div className={style.sectionHint}>
-          The upcoming plans of every pinned service type. Pin more on the Planning Center tab in app settings.
-        </div>
-
-        {pinnedIds.length === 0 && (
-          <div className={style.empty}>No service types are pinned, so there is nothing to list.</div>
-        )}
-        {pinnedIds.length > 0 && plans.length === 0 && !isLoadingPlans && (
-          <div className={style.empty}>No upcoming plans on the pinned service types.</div>
-        )}
-
-        {grouped.map(([label, groupPlans]) => (
-          <div key={label}>
-            <div className={style.groupLabel}>{label}</div>
-            <div className={style.planGrid}>
-              {groupPlans.map((plan) => (
-                <button
-                  key={`${plan.serviceTypeId}-${plan.planId}`}
-                  type='button'
-                  className={style.planCard}
-                  data-selected={plan.planId === selected?.planId}
-                  onClick={() => choosePlan(plan)}
-                >
-                  <div className={style.planDate}>{plan.dates || plan.date}</div>
-                  <div className={style.planMeta}>
-                    {plan.serviceTypeName}
-                    {plan.firstServiceTime && ` · ${plan.firstServiceTime}`}
-                    {plan.itemsCount ? ` · ${plan.itemsCount} items` : ''}
-                  </div>
-                  {(plan.title || plan.seriesTitle) && (
-                    <div className={style.planMeta}>{plan.title || plan.seriesTitle}</div>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </section>
-
-      {selected && (
+      {/* the picker is the whole page until a plan is chosen, and a line afterwards:
+          it has nothing to say once it has been used, and left open it pushes the
+          thing you came to read below the fold */}
+      {!selected && (
         <section className={style.section}>
           <div className={style.sectionTitle}>
-            <span className={style.step}>2</span>
-            The run sheet
+            Choose a plan
             <IconButton
               size='xs'
               variant='ontime-ghosted'
-              aria-label='Re-read this plan from Planning Center'
+              aria-label='Refresh the plan list'
               icon={<IoRefresh />}
-              isLoading={isRefreshingSheet}
-              onClick={refreshSheet}
+              isLoading={isLoadingPlans}
+              onClick={() => refetchPlans()}
             />
+          </div>
+          <div className={style.sectionHint}>
+            The upcoming plans of every pinned service type. Pin more on the Planning Center tab in app settings.
+          </div>
+
+          {pinnedIds.length === 0 && (
+            <div className={style.empty}>No service types are pinned, so there is nothing to list.</div>
+          )}
+          {pinnedIds.length > 0 && plans.length === 0 && !isLoadingPlans && (
+            <div className={style.empty}>No upcoming plans on the pinned service types.</div>
+          )}
+
+          {grouped.map(([label, groupPlans]) => (
+            <div key={label}>
+              <div className={style.groupLabel}>{label}</div>
+              <div className={style.planGrid}>
+                {groupPlans.map((plan) => {
+                  const when = relativeDay(plan.date);
+                  return (
+                    <button
+                      key={`${plan.serviceTypeId}-${plan.planId}`}
+                      type='button'
+                      className={style.planCard}
+                      onClick={() => choosePlan(plan)}
+                    >
+                      {when && <span className={style.planWhen}>{when}</span>}
+                      <div className={style.planDate}>{plan.dates || plan.date}</div>
+                      <div className={style.planService}>
+                        {plan.serviceTypeName}
+                        {plan.firstServiceTime && <span className={style.planTime}>{plan.firstServiceTime}</span>}
+                      </div>
+                      <div className={style.planMeta}>
+                        {plan.title || plan.seriesTitle || (plan.itemsCount ? `${plan.itemsCount} items` : '')}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {selected && (
+        <>
+          <div className={style.planBar}>
+            <div className={style.planBarMain}>
+              <span className={style.planBarName}>{selected.serviceTypeName}</span>
+              <span className={style.planBarDate}>{sheet?.dates || selected.dates || selected.date}</span>
+              {selected.firstServiceTime && <span className={style.planTime}>{selected.firstServiceTime}</span>}
+            </div>
             {days.length > 1 && (
               <Select
                 size='sm'
-                width='16rem'
+                width='14rem'
                 variant='ontime'
+                aria-label='Which day of the plan to import'
                 value={targetDate || days[0].dateKey}
                 onChange={(event) => setTargetDate(event.target.value)}
               >
@@ -284,59 +363,119 @@ export default function PcoImport() {
                 ))}
               </Select>
             )}
-          </div>
-          <div className={style.sectionHint}>
-            {sheet
-              ? `The whole morning of the ${sheet.dates || selected.date} ${sheet.serviceTypeName} plan: the production run read from its rehearsal times, then the run sheet. A change here is remembered for ${sheet.serviceTypeName} and applied to its next plan too.`
-              : 'Reading the run sheet from Planning Center...'}
-          </div>
-
-          {sheetError && <div className={style.error}>{maybeAxiosError(sheetError)}</div>}
-
-          {sheet && (
-            <PcoRunSheet
-              items={sheet.items}
-              isCustomised={isCustomised}
-              ownEffect={ownEffect}
-              onChange={changeItem}
-              onReset={resetItem}
+            <IconButton
+              size='sm'
+              variant='ontime-ghosted'
+              aria-label='Re-read this plan from Planning Center'
+              icon={<IoRefresh />}
+              isLoading={isRefreshingSheet}
+              onClick={refreshSheet}
             />
-          )}
-
-          <div className={style.footer}>
-            <div className={style.summary}>
-              {sheet
-                ? `${importable} of ${sheet.items.length} rows will be imported.`
-                : ''}
-            </div>
-            <Button
-              size='md'
-              variant='ontime-filled'
-              rightIcon={<IoDownloadOutline />}
-              isLoading={isImporting}
-              isDisabled={!sheet || isSaving}
-              onClick={runImport}
-            >
-              Import and replace the rundown
+            <Button size='sm' variant='ontime-subtle' leftIcon={<IoSwapHorizontal />} onClick={changePlan}>
+              Change plan
             </Button>
           </div>
 
-          {error && <div className={style.error}>{error}</div>}
-          {result && (
-            <>
-              <div className={style.success}>
-                Imported {result.entries} entries for {result.date}.
-              </div>
-              {result.warnings.length > 0 && (
-                <ul className={style.warnings}>
-                  {result.warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
+          <section className={style.section}>
+            <div className={style.sectionTitle}>
+              {view === 'import' ? 'What will be imported' : 'What each item becomes'}
+              <div className={style.spacer} />
+              {view === 'import' ? (
+                <Button
+                  size='sm'
+                  variant='ontime-ghosted'
+                  leftIcon={<IoOptionsOutline />}
+                  onClick={() => setView('adjust')}
+                >
+                  Adjust what each item becomes
+                </Button>
+              ) : (
+                <Button size='sm' variant='ontime-subtle' leftIcon={<IoCheckmark />} onClick={() => setView('import')}>
+                  Done adjusting
+                </Button>
               )}
-            </>
-          )}
-        </section>
+            </div>
+
+            {!sheet && !sheetError && <div className={style.sectionHint}>Reading the plan from Planning Center...</div>}
+            {sheetError && <div className={style.error}>{maybeAxiosError(sheetError)}</div>}
+
+            {sheet && view === 'import' && (
+              <>
+                <div className={style.sectionHint}>
+                  The whole morning, not just the run sheet: the production run read from the plan&apos;s rehearsal
+                  times, then the items themselves.
+                </div>
+                {morning && <PcoMorning morning={morning} />}
+              </>
+            )}
+
+            {sheet && view === 'adjust' && (
+              <>
+                <div className={style.notice}>
+                  <div>
+                    These choices are remembered for {sheet.serviceTypeName} and used again on its next plan. They are
+                    not just for this import.
+                  </div>
+                  {customisedCount > 0 && (
+                    <Button size='sm' variant='ontime-ghosted' isDisabled={isSaving} onClick={resetServiceType}>
+                      Forget {customisedCount === 1 ? 'the 1 change' : `all ${customisedCount} changes`}
+                    </Button>
+                  )}
+                </div>
+                <PcoRunSheet
+                  items={sheet.items}
+                  isCustomised={isCustomised}
+                  ownEffect={ownEffect}
+                  onChange={changeItem}
+                  onReset={resetItem}
+                />
+              </>
+            )}
+
+            <div className={style.footer}>
+              <div className={style.summary}>
+                {morning ? `${morning.rows.length} entries${span ? ` · ${span}` : ''}` : ''}
+              </div>
+              <Button
+                size='md'
+                variant='ontime-filled'
+                rightIcon={<IoDownloadOutline />}
+                isDisabled={!morning || morning.rows.length === 0 || isSaving || isImporting}
+                onClick={() => setIsConfirming(true)}
+              >
+                Import this plan
+              </Button>
+            </div>
+
+            {error && <div className={style.error}>{error}</div>}
+            {result && (
+              <>
+                <div className={style.success}>
+                  Imported {result.entries} entries for {result.date}.{' '}
+                  <Link to='/editor' className={style.successLink}>
+                    Open the rundown
+                  </Link>
+                </div>
+                {result.warnings.length > 0 && (
+                  <ul className={style.warnings}>
+                    {result.warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </section>
+
+          <PcoImportConfirm
+            isOpen={isConfirming}
+            planLabel={planLabel}
+            entryCount={morning?.rows.length ?? 0}
+            isImporting={isImporting}
+            onCancel={() => setIsConfirming(false)}
+            onConfirm={runImport}
+          />
+        </>
       )}
     </div>
   );

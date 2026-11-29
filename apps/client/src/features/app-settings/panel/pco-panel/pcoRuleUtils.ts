@@ -172,6 +172,20 @@ export function serviceTypeEffectFor(rules: PcoRules, serviceTypeId: string, tit
 }
 
 /**
+ * Forgets every choice made against one service type.
+ *
+ * The import page writes a rule the moment a control moves, which is right for
+ * somebody setting a service type up and unforgiving for anybody who moved a
+ * control to find out what it did. Being able to put it all back is what makes
+ * the first kind of change safe to offer to the second kind of reader.
+ */
+export function withoutServiceTypeRules(rules: PcoRules, serviceTypeId: string): PcoRules {
+  const serviceTypeRules = { ...(rules.serviceTypeRules ?? {}) };
+  delete serviceTypeRules[serviceTypeId];
+  return { ...rules, serviceTypeRules };
+}
+
+/**
  * Writes one title's effect against one service type.
  *
  * An emptied effect removes the rule rather than leaving one that matches and does
@@ -209,11 +223,17 @@ export function withServiceTypeEffect(
   return { ...rules, serviceTypeRules };
 }
 
-/** what an item becomes, as the import page offers it */
+/**
+ * What an item becomes, as the import page offers it.
+ *
+ * Named after what you will see in the rundown rather than after the kind of
+ * record the import writes: "Timed event" and "Leave out" are only obvious to
+ * somebody who already knows how the importer is built.
+ */
 export const importAsLabels: Record<PcoItemImportAs, string> = {
-  event: 'Timed event',
-  block: 'Block',
-  omit: 'Leave out',
+  event: 'Its own cue',
+  block: 'A block heading',
+  omit: 'Not in the rundown',
 };
 
 /**
@@ -234,7 +254,6 @@ export function importAsOf(disposition: PcoItemDisposition): PcoItemImportAs {
 export function applyImportAs(effect: PcoRuleEffect, choice: PcoItemImportAs): PcoRuleEffect {
   return { ...effect, importAs: choice };
 }
-
 
 export { endActionLabels, endActionOptions };
 

@@ -18,6 +18,7 @@ import {
   timingOf,
   withEffectForTitle,
   withFoldChoice,
+  withoutServiceTypeRules,
   withRunSteps,
   withServiceTypeEffect,
 } from '../pcoRuleUtils';
@@ -293,6 +294,43 @@ describe('rules the import page writes against one service type', () => {
   });
 });
 
+describe('withoutServiceTypeRules', () => {
+  const empty = { timerRules: [], serviceTypeRules: {} } as unknown as PcoRules;
+
+  it('forgets every choice made against one service type', () => {
+    const one = withServiceTypeEffect(empty, '156118', 'Fun', { hideTimer: true });
+    const two = withServiceTypeEffect(one, '156118', 'Welcome', { skip: true });
+
+    const cleared = withoutServiceTypeRules(two, '156118');
+
+    expect(hasServiceTypeEffect(cleared, '156118', 'Fun')).toBe(false);
+    expect(hasServiceTypeEffect(cleared, '156118', 'Welcome')).toBe(false);
+    // removed rather than left as an empty list, which is how the rest of the file
+    // says "this service type holds nothing"
+    expect(cleared.serviceTypeRules['156118']).toBeUndefined();
+  });
+
+  it('leaves the other service types alone', () => {
+    const one = withServiceTypeEffect(empty, '156118', 'Fun', { hideTimer: true });
+    const two = withServiceTypeEffect(one, '158458', 'Fun', { skip: true });
+
+    const cleared = withoutServiceTypeRules(two, '156118');
+
+    expect(hasServiceTypeEffect(cleared, '158458', 'Fun')).toBe(true);
+  });
+
+  it('leaves the organisation-wide rules alone', () => {
+    const withShipped = { timerRules: [shippedRule], serviceTypeRules: {} } as unknown as PcoRules;
+    const one = withServiceTypeEffect(withShipped, '156118', 'Fun', { hideTimer: true });
+
+    expect(withoutServiceTypeRules(one, '156118').timerRules).toEqual([shippedRule]);
+  });
+
+  it('is happy about a service type that never held anything', () => {
+    expect(withoutServiceTypeRules(empty, '156118').serviceTypeRules).toEqual({});
+  });
+});
+
 describe('importAsOf', () => {
   it('reads a disposition back as the choice the row shows', () => {
     expect(importAsOf('event')).toBe('event');
@@ -320,7 +358,10 @@ describe('how much of a folded section folds', () => {
   });
 
   it('needs every fold to agree before it claims songs only', () => {
-    const mixed = withFolds([{ ...worship, membersMatch: { itemType: 'song' } }, { ...worship, name: 'other' }]);
+    const mixed = withFolds([
+      { ...worship, membersMatch: { itemType: 'song' } },
+      { ...worship, name: 'other' },
+    ]);
     expect(foldChoiceOf(mixed)).toBe('section');
   });
 
@@ -349,4 +390,3 @@ describe('how much of a folded section folds', () => {
     expect(next.collapseSections[0].listContents).toBe(false);
   });
 });
-

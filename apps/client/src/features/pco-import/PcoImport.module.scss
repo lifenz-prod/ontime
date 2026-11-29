@@ -49,19 +49,6 @@
   gap: 0.75rem;
 }
 
-.step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 50%;
-  background-color: $gray-1100;
-  color: $gray-300;
-  font-size: 0.75rem;
-  flex: none;
-}
-
 .sectionHint {
   color: $gray-500;
   font-size: 0.8125rem;
@@ -94,11 +81,6 @@
   &:hover {
     border-color: $gray-900;
   }
-
-  &[data-selected='true'] {
-    border-color: $blue-500;
-    background-color: $gray-1200;
-  }
 }
 
 .planDate {
@@ -106,10 +88,210 @@
   font-size: 0.9375rem;
 }
 
+/**
+ * The service and its clock time, which is the whole of what tells one card from
+ * the one beside it: the list arrives in morning/evening pairs on the same date,
+ * and that distinction was in the same grey small print as the series title.
+ */
+.planService {
+  color: $gray-200;
+  font-size: 0.875rem;
+  margin-top: 0.125rem;
+}
+
+.planTime {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.375rem;
+  border-radius: 3px;
+  background-color: $gray-1100;
+  color: $gray-200;
+  font-size: 0.75rem;
+  font-feature-settings: 'tnum';
+  vertical-align: middle;
+}
+
+.planWhen {
+  display: inline-block;
+  margin-bottom: 0.375rem;
+  padding: 0 0.375rem;
+  border-radius: 3px;
+  background-color: $blue-700;
+  color: white;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .planMeta {
   color: $gray-500;
   font-size: 0.8125rem;
   margin-top: 0.125rem;
+}
+
+/** the chosen plan, once the grid above has closed */
+.planBar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid $gray-1100;
+  border-radius: 4px;
+  background-color: $gray-1250;
+}
+
+.planBarMain {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.planBarName {
+  font-weight: 600;
+}
+
+.planBarDate {
+  color: $gray-300;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/**
+ * That a change here outlives the import.
+ *
+ * Every control in the table below writes a rule against the service type the
+ * moment it moves, and the only sign of it was a small badge on the row. Somebody
+ * who opened this view to see what the controls did has changed next week.
+ */
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.625rem 0.875rem;
+  margin-bottom: 1rem;
+  border: 1px solid $gray-1100;
+  border-left: 3px solid $blue-500;
+  border-radius: 3px;
+  background-color: $gray-1250;
+  color: $gray-300;
+  font-size: 0.8125rem;
+}
+
+/* -------------------------------------------------------------------------- */
+/* the morning, as it will land in the rundown                                 */
+/* -------------------------------------------------------------------------- */
+
+.morning {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid $gray-1200;
+}
+
+.cue {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr auto;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.5rem 0.25rem;
+  border-bottom: 1px solid $gray-1200;
+
+  &[data-block='true'] {
+    background-color: $gray-1250;
+
+    .cueTitle {
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.75rem;
+      color: $gray-300;
+    }
+  }
+}
+
+/** said once over a run of rows, instead of a badge repeated down every one */
+.cueGroup {
+  padding: 1.25rem 0.25rem 0.375rem;
+  color: $gray-500;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-bottom: 1px solid $gray-1200;
+}
+
+.cueTime {
+  font-feature-settings: 'tnum';
+  color: $gray-400;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.cueBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.cueLine {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.25rem;
+}
+
+.cueTitle {
+  font-weight: 500;
+  font-size: 0.9375rem;
+}
+
+/** the run sheet rows whose length this cue carries */
+.cueChildren {
+  color: $gray-500;
+  font-size: 0.8125rem;
+}
+
+.cueLength {
+  font-feature-settings: 'tnum';
+  color: $gray-400;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.leftOut {
+  margin-top: 0.75rem;
+}
+
+.disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  color: $gray-400;
+  font-size: 0.8125rem;
+  cursor: pointer;
+
+  &:hover {
+    color: $gray-200;
+  }
+}
+
+.leftOutList {
+  margin: 0 0 0 1.5rem;
+  color: $gray-400;
+  font-size: 0.8125rem;
+
+  li {
+    padding: 0.125rem 0;
+  }
 }
 
 .sheet {
@@ -146,6 +328,24 @@
 
   tr[data-inert='true'] td {
     opacity: 0.55;
+  }
+
+  /**
+   * A control sitting on the value every other row has is noise. Twenty-eight
+   * identical bordered boxes down a column say nothing except that nobody has
+   * touched them, and they hide the two rows that were actually changed.
+   */
+  td[data-default='true'] select {
+    border-color: transparent;
+    background-color: transparent;
+    color: $gray-500;
+  }
+
+  td[data-default='true']:hover select,
+  td[data-default='true'] select:focus {
+    border-color: $gray-1000;
+    background-color: $gray-1250;
+    color: $gray-100;
   }
 }
 
@@ -229,6 +429,16 @@
   margin-top: 0.5rem;
 }
 
+.successLink {
+  color: $green-500;
+  text-decoration: underline;
+}
+
+.dialogWarning {
+  margin-top: 0.5rem;
+  color: $red-500;
+}
+
 .warnings {
   margin-top: 0.75rem;
   color: $gray-400;
@@ -246,4 +456,33 @@
   color: $gray-500;
   font-size: 0.8125rem;
   padding: 1rem 0;
+}
+
+
+/**
+ * Narrow screens, which for this page means an iPad held upright.
+ *
+ * The table is wider than that and the page was the only thing scrolling, so it
+ * scrolled sideways as a whole: the summary and the import button, stuck to the
+ * bottom, travelled off the screen with it and table rows appeared alongside them.
+ * Giving the table its own scroller costs the pinned heading -- a sticky heading
+ * inside a scroll container sticks to that container, and a container as tall as
+ * its own content never moves it -- so here the heading travels with the rows
+ * rather than pretending to pin.
+ */
+@media (max-width: 1100px) {
+  .scroller {
+    overflow-x: auto;
+  }
+
+  /* wider than the screen on purpose: squashed into the width of an upright iPad
+     the table wraps every title onto five lines, which is worse to read than a
+     sideways scroll and still does not fit the controls */
+  .sheet {
+    min-width: 1100px;
+  }
+
+  .sheet th {
+    position: static;
+  }
 }

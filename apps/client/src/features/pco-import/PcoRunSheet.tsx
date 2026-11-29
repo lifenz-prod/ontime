@@ -1,10 +1,11 @@
 import { IoRefresh } from 'react-icons/io5';
 import { IconButton, Select, Switch } from '@chakra-ui/react';
-import { type PcoItemImportAs, type PcoPlanSheetItem, type PcoRuleEffect,EndAction } from 'ontime-types';
+import { type PcoItemImportAs, type PcoPlanSheetItem, type PcoRuleEffect, EndAction } from 'ontime-types';
 import { millisToString, removeLeadingZero } from 'ontime-utils';
 
 import { endActionOptions } from '../../common/utils/endAction';
 import {
+  type TimingChoice,
   type ToggleKey,
   applyEndAction,
   applyImportAs,
@@ -12,10 +13,13 @@ import {
   applyToggle,
   importAsLabels,
   importAsOf,
+  timingLabels,
   timingOf,
   toggleKeys,
   toggleLabels,
 } from '../app-settings/panel/pco-panel/pcoRuleUtils';
+
+import { clockLabel } from './pcoMorningUtils';
 
 import style from './PcoImport.module.scss';
 
@@ -29,21 +33,8 @@ interface PcoRunSheetProps {
   onReset: (title: string) => void;
 }
 
-const lengthLabel = (millis: number): string => (millis > 0 ? removeLeadingZero(millisToString(millis)) : '--');
-
-/**
- * The time of day a row starts.
- *
- * Seconds only when there are any. The production run sits on whole minutes and a
- * column of "08:20:00" reads worse than "08:20", but the run sheet's own rows are
- * laid out by adding up lengths and land wherever that puts them -- doors running
- * 13:20 puts the video at 08:58:20, and rounding that off would be a lie the
- * Length column beside it immediately contradicts.
- */
-const clockLabel = (millis: number): string => {
-  const clock = millisToString(millis);
-  return clock.endsWith(':00') ? clock.slice(0, 5) : clock;
-};
+/** an em dash, which reads as "nothing to say" where "--" reads as "not loaded yet" */
+const lengthLabel = (millis: number): string => (millis > 0 ? removeLeadingZero(millisToString(millis)) : '—');
 
 /**
  * What a row is doing instead of taking a cue of its own, and null when it has one.
@@ -69,12 +60,14 @@ export default function PcoRunSheet({ items, isCustomised, ownEffect, onChange, 
             <th>Item</th>
             <th className={style.fit}>Starts</th>
             <th className={style.fit}>Length</th>
-            <th className={style.fit}>Import as</th>
+            <th className={style.fit}>Becomes</th>
+            <th className={style.fit}>Timing</th>
             <th className={style.fit}>At the end</th>
-            <th className={style.fit}>Fixed duration</th>
-            <th className={style.fit}>Hide timer</th>
-            <th className={style.fit}>Aux timer</th>
-            <th className={style.fit}>Skip</th>
+            {toggleKeys.map((key: ToggleKey) => (
+              <th key={key} className={style.fit} title={toggleLabels[key].description}>
+                {toggleLabels[key].title}
+              </th>
+            ))}
             <th className={style.fit} />
           </tr>
         </thead>
@@ -109,7 +102,7 @@ function RunSheetRow({ item, isCustomised, ownEffect, onChange, onReset }: RunSh
 
   /**
    * A row that is not a timed event carries no timer settings, so those controls are
-   * disabled -- but "Import as" never is. Asking for a timed event takes an item out
+   * disabled -- but "Becomes" never is. Asking for a cue of its own takes an item out
    * of a fold, out of a merge or off the ignore list, and there is no other way to
    * do that from here.
    */
@@ -124,6 +117,22 @@ function RunSheetRow({ item, isCustomised, ownEffect, onChange, onReset }: RunSh
   const shown = item.effect;
   const effect = ownEffect;
 
+  const timing = timingOf(shown);
+  const endAction = shown.endAction ?? EndAction.None;
+
+  /**
+   * Whether this service type has an opinion about each control, which is what
+   * decides how loudly it is drawn.
+   *
+   * Not the value: the timing a row *resolves* to is a countdown to a time on
+   * almost every row, because that is the shipped default, so testing the value
+   * would draw twenty-six lit controls and say nothing. Lit means somebody set
+   * this here.
+   */
+  const setsImportAs = effect.importAs !== undefined;
+  const setsTiming = timingOf(effect) !== 'default';
+  const setsEndAction = effect.endAction !== undefined;
+
   return (
     <tr data-inert={noTimer}>
       <td>
@@ -137,9 +146,7 @@ function RunSheetRow({ item, isCustomised, ownEffect, onChange, onReset }: RunSh
         {item.follows && <span className={style.muted}> · added after {item.follows}</span>}
         {/* not a rule anybody set: PCO itself says this half of the pair is the other
             service's, and the mirror is what generates that one */}
-        {item.excludedFrom && (
-          <span className={style.muted}> · not in {item.excludedFrom} in Planning Center</span>
-        )}
+        {item.excludedFrom && <span className={style.muted}> · not in {item.excludedFrom} in Planning Center</span>}
         {item.alongside && item.source === 'rehearsal' && (
           <span className={style.muted}> · alongside {item.alongside}</span>
         )}
@@ -153,11 +160,15 @@ function RunSheetRow({ item, isCustomised, ownEffect, onChange, onReset }: RunSh
       <td className={style.numeric}>{item.startsAt === null ? '' : clockLabel(item.startsAt)}</td>
       <td className={style.numeric}>{lengthLabel(item.duration)}</td>
 
-      <td className={style.fit}>
+      {/* a control nobody has touched is noise, and a column of twenty-six identical
+          boxes hides the two rows that were actually set. Quiet until hovered,
+          focused, or given a choice of its own */}
+      <td className={style.fit} data-default={!setsImportAs}>
         <Select
           size='sm'
-          width='9rem'
+          width='11.5rem'
           variant='ontime'
+          aria-label={`What ${item.title} becomes`}
           value={importAs}
           onChange={(event) => onChange(applyImportAs(effect, event.target.value as PcoItemImportAs))}
         >
@@ -169,12 +180,34 @@ function RunSheetRow({ item, isCustomised, ownEffect, onChange, onReset }: RunSh
         </Select>
       </td>
 
-      <td className={style.fit}>
+      {/* three states, not two: a switch cannot say "no opinion, follow the default",
+          and the default here is a countdown to a time -- so an off switch labelled
+          "fixed duration" was claiming the opposite of what the row would do */}
+      <td className={style.fit} data-default={!setsTiming}>
         <Select
           size='sm'
           width='11rem'
           variant='ontime'
-          value={shown.endAction ?? EndAction.None}
+          aria-label={`Timing for ${item.title}`}
+          value={timing}
+          isDisabled={noTimer}
+          onChange={(event) => onChange(applyTiming(effect, event.target.value as TimingChoice))}
+        >
+          {Object.entries(timingLabels).map(([choice, label]) => (
+            <option key={choice} value={choice}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </td>
+
+      <td className={style.fit} data-default={!setsEndAction}>
+        <Select
+          size='sm'
+          width='11rem'
+          variant='ontime'
+          aria-label={`At the end of ${item.title}`}
+          value={endAction}
           isDisabled={noTimer}
           onChange={(event) => onChange(applyEndAction(effect, event.target.value as EndAction))}
         >
@@ -184,19 +217,6 @@ function RunSheetRow({ item, isCustomised, ownEffect, onChange, onReset }: RunSh
             </option>
           ))}
         </Select>
-      </td>
-
-      <td className={style.fit}>
-        {/* off is not "count down to a time", it is "no opinion": the row keeps
-            following defaultEffect, which is what counts down to a time */}
-        <Switch
-          variant='ontime'
-          size='md'
-          aria-label={`Fixed duration for ${item.title}`}
-          isChecked={timingOf(shown) === 'fixed-duration'}
-          isDisabled={noTimer}
-          onChange={(event) => onChange(applyTiming(effect, event.target.checked ? 'fixed-duration' : 'default'))}
-        />
       </td>
 
       {toggleKeys.map((key: ToggleKey) => (
