@@ -41,9 +41,14 @@ export async function getPcoKnownItems(serviceTypeId?: string): Promise<PcoKnown
 }
 
 /** one plan's run sheet, resolved through the rules exactly as the import will */
-export async function getPcoPlanSheet(serviceTypeId: string, planId: string, refresh = false): Promise<PcoPlanSheet> {
+export async function getPcoPlanSheet(
+  serviceTypeId: string,
+  planId: string,
+  refresh = false,
+  targetDate?: string,
+): Promise<PcoPlanSheet> {
   const res = await axios.get(`${pcoPath}/plan-sheet`, {
-    params: { serviceTypeId, planId, ...(refresh ? { refresh: 'true' } : {}) },
+    params: { serviceTypeId, planId, ...(refresh ? { refresh: 'true' } : {}), ...(targetDate ? { targetDate } : {}) },
   });
   return res.data;
 }

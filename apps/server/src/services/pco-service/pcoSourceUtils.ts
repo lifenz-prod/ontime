@@ -410,6 +410,8 @@ export function planSheetItems(
   const ownRuleNames = new Set((rules.serviceTypeRules?.[serviceTypeId] ?? []).map((rule) => rule.name));
   const masterTime = day?.serviceTimes[0];
   const serviceStartOfDay = masterTime ? localTimeOfDayMs(masterTime.attributes.starts_at, scoped.timezone) : undefined;
+  /** a day of the plan holding a rehearsal and no service, where the run sheet has no place */
+  const isRehearsalDay = day !== undefined && day.serviceTimes.length === 0;
 
   const exclusions = buildExclusionLookup(itemTimes);
   /** kept out of the master service by Planning Center, so the mirror generates it instead */
@@ -434,7 +436,8 @@ export function planSheetItems(
 
   const steps = day && scoped.deriveRehearsalTimes ? rehearsalSteps(day.rehearsalTimes, scoped.timezone) : [];
 
-  if (scoped.leadIn && steps.length > 0) {
+  // the lead-in opens the Sunday; a rehearsal is listed as the plan states it and no more
+  if (scoped.leadIn && steps.length > 0 && !isRehearsalDay) {
     const title = scoped.leadIn.title;
     rows.push({
       id: 'lead-in',
@@ -473,6 +476,20 @@ export function planSheetItems(
     };
     rows.push(row);
     derived.push({ row, start: step.start, end: step.end });
+  }
+
+  /**
+   * A rehearsal day is the plan times and nothing else, which is exactly what the
+   * build makes of it. Each step runs until the plan says it ends, or until the next
+   * one starts; the last has nothing after it to end against.
+   */
+  if (isRehearsalDay) {
+    for (let index = 0; index < derived.length; index++) {
+      const step = derived[index];
+      const end = step.end ?? derived[index + 1]?.start ?? null;
+      step.row.duration = end === null ? 0 : Math.max(0, end - step.start);
+    }
+    return rows;
   }
 
   /* --- the run sheet -------------------------------------------------------- */

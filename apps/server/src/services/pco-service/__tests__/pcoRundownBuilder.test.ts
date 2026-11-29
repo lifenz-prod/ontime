@@ -23,10 +23,11 @@ import {
   buildRundownFromPlan,
   groupPlanTimesByDay,
   parseTitleTime,
+  rehearsalSteps,
   toLeadingCapitals,
 } from '../pcoRundownBuilder.js';
 import { localTimeOfDayMs } from '../pcoTime.js';
-import type { PcoItem } from '../pcoTypes.js';
+import type { PcoItem, PcoPlanTime } from '../pcoTypes.js';
 
 import { items, itemTimes, plan, planTimes } from './fixtures/centralAm.js';
 import { items as fullItems, itemTimes as fullItemTimes } from './fixtures/centralAmFullSheet.js';
@@ -148,8 +149,8 @@ describe('day selection', () => {
     expect(build().day.dateKey).toBe('2026-08-23');
   });
 
-  it('refuses the midweek rehearsal day, which has no services', () => {
-    expect(() => build({ targetDate: '2026-08-19' })).toThrow(/no service times/i);
+  it('builds the midweek rehearsal day from its own times, services or not', () => {
+    expect(build({ targetDate: '2026-08-19' }).day.dateKey).toBe('2026-08-19');
   });
 
   it('refuses a day that is not on the plan at all, naming what is available', () => {
@@ -1582,5 +1583,91 @@ describe('an item that lists what it includes', () => {
 
     expect(titles(rundown)).toContain('Message (Incl. Altar Call)');
     expect(titles(rundown)).not.toContain('Altar Call');
+  });
+});
+
+describe('a time that holds the whole session inside it', () => {
+  /**
+   * Wednesday 30 September 2026, as Central AM holds it: the evening opens with a
+   * reminder spanning all of it, and the six real steps sit inside that span.
+   * NZDT is UTC+13, so 18:30 local arrives as 05:30Z.
+   */
+  const rehearsalTime = (id: string, name: string, startsAt: string, endsAt: string): PcoPlanTime => ({
+    type: 'PlanTime',
+    id,
+    attributes: { name, starts_at: startsAt, ends_at: endsAt, time_type: 'rehearsal' },
+  });
+
+  const wednesday = [
+    rehearsalTime('w-0', '*REHEARSAL REMINDER*', '2026-09-30T05:30:00Z', '2026-09-30T07:00:00Z'),
+    rehearsalTime('w-1', 'Call Time', '2026-09-30T05:30:00Z', '2026-09-30T05:35:00Z'),
+    rehearsalTime('w-2', 'Circle Time', '2026-09-30T05:35:00Z', '2026-09-30T05:55:00Z'),
+    rehearsalTime('w-3', 'Worship Rehearsal', '2026-09-30T05:55:00Z', '2026-09-30T07:00:00Z'),
+  ];
+
+  it('is the session rather than a step of it, so it takes no row', () => {
+    const steps = rehearsalSteps(wednesday, 'Pacific/Auckland');
+
+    expect(steps.map((step) => step.title)).toEqual(['Call Time', 'Circle Time', 'Worship Rehearsal']);
+    expect(steps[0].start).toBe(at(18, 30));
+    expect(steps[2].end).toBe(at(20));
+  });
+
+  it('is recorded on the first step inside it rather than dropped', () => {
+    expect(rehearsalSteps(wednesday, 'Pacific/Auckland')[0].note).toBe('*REHEARSAL REMINDER*');
+  });
+
+  it('still treats a single overlap as something running alongside', () => {
+    const steps = rehearsalSteps(
+      [
+        rehearsalTime('p-1', 'Band Rehearsal', '2026-09-30T05:35:00Z', '2026-09-30T05:55:00Z'),
+        rehearsalTime('p-2', 'Vocal Rehearsal', '2026-09-30T05:35:00Z', '2026-09-30T05:55:00Z'),
+      ],
+      'Pacific/Auckland',
+    );
+
+    expect(steps).toHaveLength(1);
+    expect(steps[0].note).toBe('Vocal Rehearsal');
+  });
+});
+
+describe('a day of the plan that holds a rehearsal and no service', () => {
+  // the fixture's midweek rehearsal: 19:00 to 21:00 on Wednesday 19 August
+  const midweek = () => build({ rules: shippedRules, targetDate: '2026-08-19' });
+
+  it('builds from the plan times, leaving the run sheet to the service', () => {
+    const { rundown } = midweek();
+
+    expect(titles(rundown)).toEqual(['Rehearsal', 'Midweek Rehearsal']);
+    expect(eventNamed(rundown, 'Midweek Rehearsal').timeStart).toBe(at(19));
+    expect(eventNamed(rundown, 'Midweek Rehearsal').timeEnd).toBe(at(21));
+  });
+
+  it('leaves out the entries anchored to a service this day does not have', () => {
+    // the lead-in opens the Sunday and the briefing is inferred from its pre-start
+    expect(titles(midweek().rundown)).not.toContain('Power On');
+    expect(titles(midweek().rundown)).not.toContain('Service Briefing');
+  });
+
+  it('configures one service, so the dual-service mirror generates nothing', () => {
+    const result = midweek();
+
+    expect(result.serviceProfiles.services).toHaveLength(1);
+    expect(regenerateInstances(result.rundown, result.serviceProfiles)).toHaveLength(result.rundown.length);
+  });
+
+  it('says what it built and what it left behind', () => {
+    expect(midweek().warnings[0]).toContain('Built 1 entries from the rehearsal on 2026-08-19');
+    expect(midweek().warnings[0]).toContain('run sheet belongs to the service');
+  });
+
+  it('refuses a day that holds only staffing call times', () => {
+    const callTimesOnly = planTimes.map((time) =>
+      time.id === 't-wed' ? { ...time, attributes: { ...time.attributes, time_type: 'other' as const } } : time,
+    );
+
+    expect(() => build({ rules: shippedRules, planTimes: callTimesOnly, targetDate: '2026-08-19' })).toThrow(
+      /no service and no rehearsal/,
+    );
   });
 });

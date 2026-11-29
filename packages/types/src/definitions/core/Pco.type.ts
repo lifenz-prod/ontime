@@ -622,7 +622,9 @@ export type PcoPlanSheet = {
   /** human readable, eg "6 September 2026" */
   dates: string;
   /** every day the plan touches, so the page can offer the choice */
-  availableDays: { dateKey: string; label: string; hasServices: boolean }[];
+  availableDays: { dateKey: string; label: string; hasServices: boolean; hasRehearsal: boolean }[];
+  /** the day this sheet was laid out for, which is what `items` describes */
+  targetDate: string | null;
   items: PcoPlanSheetItem[];
 };
 

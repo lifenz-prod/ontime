@@ -17,6 +17,8 @@ interface PcoImportConfirmProps {
   planLabel: string;
   /** counted the way the page and the result both count, which is in entries */
   entryCount: number;
+  /** a rehearsal day carries no service times, so the warning does not claim any */
+  isRehearsal: boolean;
   isImporting: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -33,6 +35,7 @@ export default function PcoImportConfirm({
   isOpen,
   planLabel,
   entryCount,
+  isRehearsal,
   isImporting,
   onCancel,
   onConfirm,
@@ -49,7 +52,8 @@ export default function PcoImportConfirm({
           <AlertDialogBody>
             <p>
               The rundown on this computer is deleted and rebuilt from {planLabel} — {entryCount}{' '}
-              {entryCount === 1 ? 'entry' : 'entries'}. The service times go with it.
+              {entryCount === 1 ? 'entry' : 'entries'}.{' '}
+              {isRehearsal ? 'The rehearsal replaces whatever is loaded.' : 'The service times go with it.'}
             </p>
             <p className={style.dialogWarning}>Nothing of the current rundown is kept, and this cannot be undone.</p>
           </AlertDialogBody>

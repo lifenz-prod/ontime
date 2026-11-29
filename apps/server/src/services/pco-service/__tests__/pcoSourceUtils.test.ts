@@ -794,3 +794,28 @@ describe('the import page and the import itself', () => {
     expect(doors[1].duration).toBe(13 * 60_000 + 20 * 1000);
   });
 });
+
+describe('a rehearsal day as the import page lists it', () => {
+  const rules: PcoRules = { ...defaultPcoRules, timezone: 'Pacific/Auckland' };
+  const days = groupPlanTimesByDay(centralAmPlanTimes, rules.timezone);
+  const wednesday = days.find((day) => day.serviceTimes.length === 0);
+
+  const sheet = () => planSheetItems(centralAmItems, rules, '156118', wednesday, centralAmItemTimes);
+
+  it('lists the plan times and nothing from the run sheet', () => {
+    expect(sheet().map((entry) => entry.title)).toEqual(['Midweek Rehearsal']);
+    expect(sheet().every((entry) => entry.source === 'rehearsal')).toBe(true);
+  });
+
+  it('times each row off the plan, as the import will', () => {
+    const [rehearsal] = sheet();
+
+    // 19:00 to 21:00 on Wednesday 19 August
+    expect(rehearsal.startsAt).toBe(19 * 60 * 60 * 1000);
+    expect(rehearsal.duration).toBe(2 * 60 * 60 * 1000);
+  });
+
+  it('leaves out the lead-in, which opens the Sunday rather than a rehearsal', () => {
+    expect(sheet().some((entry) => entry.source === 'lead-in')).toBe(false);
+  });
+});

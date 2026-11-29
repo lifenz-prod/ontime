@@ -13,6 +13,11 @@
  *
  * PCO items carry durations but no absolute start times, so times are accumulated
  * forward from a plan time's starts_at.
+ *
+ * A plan is more than one morning. Alongside the Sunday it carries the midweek
+ * rehearsal it is for, as plan times of its own, and that is a run somebody wants
+ * to call. A day holding no service is built by `buildRehearsalDay` instead: the
+ * plan's times and nothing else, since the run sheet is the service.
  */
 
 import {
@@ -235,6 +240,24 @@ export type DerivedStep = {
   end: number | null;
 };
 
+/** a plan time reduced to the clock, before it is decided whether it takes a row */
+type TimeSpan = { id: string; title: string; start: number; end: number | null };
+
+/**
+ * Whether one span holds another inside it.
+ *
+ * Strictly: a span that starts and ends at exactly the same moments as another is
+ * running alongside it, not holding it. The band and the vocalists rehearse from
+ * 18:35 to 18:55 in different rooms, and neither of them is the session.
+ */
+function spanHolds(outer: TimeSpan, inner: TimeSpan): boolean {
+  if (outer === inner || outer.end === null) {
+    return false;
+  }
+  const innerEnd = inner.end ?? inner.start;
+  return outer.start <= inner.start && innerEnd <= outer.end && (outer.start < inner.start || innerEnd < outer.end);
+}
+
 /**
  * The rehearsal times of a day, as steps in clock order.
  *
@@ -243,27 +266,52 @@ export type DerivedStep = {
  * and the rest are recorded in its note, so the clock stays true and nothing is
  * silently lost.
  *
+ * A time holding two or more others inside it is the session rather than a step of
+ * it -- a plan routinely opens the evening with "*REHEARSAL REMINDER* 18:30-20:00"
+ * across the whole of it -- and taking it at face value would have it swallow every
+ * real step as an overlap and leave the rehearsal as one 90 minute entry under the
+ * reminder's name. It takes no row; its name is noted on the first step inside it.
+ *
  * Gaps are left alone. A plan that says the sync ends at 06:25 and the call time
  * starts at 06:30 means it, and the entries either side of that gap simply do not
  * link to each other.
  */
 export function rehearsalSteps(times: PcoPlanTime[], timezone: string): DerivedStep[] {
-  const sorted = [...times].sort((a, b) => a.attributes.starts_at.localeCompare(b.attributes.starts_at));
+  const spans: TimeSpan[] = [...times]
+    .sort((a, b) => a.attributes.starts_at.localeCompare(b.attributes.starts_at))
+    .map((time) => ({
+      id: time.id,
+      title: time.attributes.name?.trim() || 'Rehearsal',
+      start: localTimeOfDayMs(time.attributes.starts_at, timezone),
+      end: time.attributes.ends_at ? localTimeOfDayMs(time.attributes.ends_at, timezone) : null,
+    }));
+
+  const containers = spans.filter((span) => spans.filter((other) => spanHolds(span, other)).length >= 2);
+  const isContainer = new Set(containers.map((span) => span.id));
+
   const steps: DerivedStep[] = [];
 
-  for (const time of sorted) {
-    const start = localTimeOfDayMs(time.attributes.starts_at, timezone);
-    const end = time.attributes.ends_at ? localTimeOfDayMs(time.attributes.ends_at, timezone) : null;
-    const title = time.attributes.name?.trim() || 'Rehearsal';
-
-    // a step still running when this one starts is running alongside it
-    const running = steps.at(-1);
-    if (running && running.end !== null && start < running.end) {
-      running.note = running.note ? `${running.note}\n${title}` : title;
+  for (const span of spans) {
+    if (isContainer.has(span.id)) {
       continue;
     }
 
-    steps.push({ id: time.id, title, note: '', start, end });
+    // a step still running when this one starts is running alongside it
+    const running = steps.at(-1);
+    if (running && running.end !== null && span.start < running.end) {
+      running.note = running.note ? `${running.note}\n${span.title}` : span.title;
+      continue;
+    }
+
+    steps.push({ id: span.id, title: span.title, note: '', start: span.start, end: span.end });
+  }
+
+  // what the session was called belongs on the first step of it
+  for (const container of containers) {
+    const first = steps.find((step) => spanHolds(container, step));
+    if (first) {
+      first.note = first.note ? `${container.title}\n${first.note}` : container.title;
+    }
   }
 
   return steps;
@@ -564,6 +612,123 @@ export function findDivergence(
 }
 
 /* -------------------------------------------------------------------------- */
+/* a rehearsal day                                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A day of the plan that holds no service, built from the plan's own times.
+ *
+ * A plan carries the midweek rehearsal alongside the Sunday it is for, and that
+ * rehearsal is a run somebody wants to call: call time, band and vocals apart,
+ * circle time, soundcheck, mix changes, the worship rehearsal. All of it is in the
+ * plan times, named and timed.
+ *
+ * Nothing is read from the run sheet here. The run sheet is the service, and
+ * laying it out on a Wednesday would invent a service that is not happening. For
+ * the same reason the entries the rules add to a Sunday are left out: the lead-in
+ * and the inferred entries are anchored to a service start this day does not have.
+ *
+ * One service, so `regenerateInstances` mirrors nothing -- a rehearsal happens once.
+ */
+function buildRehearsalDay(args: {
+  plan: PcoPlan;
+  day: PcoPlanDay;
+  availableDays: PcoPlanDay[];
+  rules: PcoRules;
+  warnings: string[];
+}): PcoBuildResult {
+  const { plan, day, availableDays, rules } = args;
+  const warnings = [...args.warnings];
+
+  const steps = rehearsalSteps(day.rehearsalTimes, rules.timezone);
+
+  if (steps.length === 0) {
+    throw new Error(
+      `${day.dateKey} holds no service and no rehearsal on this plan, so there is nothing to build a rundown from. ` +
+        `Its ${day.otherTimes.length} other time(s) are staffing call times rather than a run.`,
+    );
+  }
+
+  const entries: OntimeRundownEntry[] = [];
+
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index];
+    /**
+     * A step the plan gave no end to runs until the next one starts. The last step
+     * of a rehearsal has nothing after it to end against -- no run sheet to hand
+     * over to, as there is on a Sunday -- so it is reported rather than guessed at.
+     */
+    const end = step.end ?? steps[index + 1]?.start ?? null;
+    const duration = end === null ? 0 : Math.max(0, end - step.start);
+
+    // a rehearsal step takes the same per-row choices as a run sheet item
+    const effect = resolveDerivedEffect(step.title, rules);
+    if (effect.importAs === 'omit') {
+      continue;
+    }
+    if (effect.importAs === 'block') {
+      entries.push({ type: SupportedEvent.Block, id: generateId(), title: step.title });
+      continue;
+    }
+
+    if (duration === 0) {
+      warnings.push(`Nothing follows "${step.title}" in the plan, so it was imported as 0:00.`);
+    }
+
+    entries.push(makeEvent({ title: step.title, note: step.note, timeStart: step.start, duration, effect }));
+  }
+
+  /**
+   * Once something can overrun, what follows keeps its own length and moves rather
+   * than absorbing the overrun. The same rule as a service section, for the same
+   * reason: a rehearsal runs long far more often than a service does.
+   */
+  if (rules.fixedDurationCarriesForward) {
+    let holding = false;
+    for (const entry of entries) {
+      if (!isOntimeEvent(entry)) {
+        continue;
+      }
+      if (holding) {
+        entry.timerType = TimerType.CountDown;
+        entry.countToEnd = false;
+        entry.timeStrategy = TimeStrategy.LockDuration;
+      } else if (entry.countToEnd === false) {
+        holding = true;
+      }
+    }
+  }
+
+  const boundaryBlock: OntimeBlock = { type: SupportedEvent.Block, id: generateId(), title: 'Rehearsal' };
+  const rundown: OntimeRundown = [boundaryBlock, ...entries];
+
+  let cueNumber = 1;
+  let previousEvent: OntimeEvent | null = null;
+  for (const entry of rundown) {
+    if (!isOntimeEvent(entry)) {
+      continue;
+    }
+    entry.cue = String(cueNumber++);
+    entry.linkStart = previousEvent && previousEvent.timeEnd === entry.timeStart ? previousEvent.id : null;
+    previousEvent = entry;
+  }
+
+  const planLabel = plan.attributes.title || plan.attributes.dates || plan.id;
+  warnings.unshift(
+    `Built ${entries.length} entries from the rehearsal on ${day.dateKey} in plan "${planLabel}". ` +
+      'The run sheet belongs to the service, so it was not imported.',
+  );
+
+  return {
+    rundown,
+    serviceProfiles: { boundaryBlockId: boundaryBlock.id, services: [{ id: generateId(), name: 'Rehearsal', offset: 0 }] },
+    warnings,
+    day,
+    availableDays,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
 /* the build                                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -597,7 +762,7 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
   }
 
   if (day.serviceTimes.length === 0) {
-    throw new Error(`${day.dateKey} has no service times on this plan, only ${day.otherTimes.length} other time(s).`);
+    return buildRehearsalDay({ plan, day, availableDays, rules, warnings });
   }
 
   /* --- services and offsets ------------------------------------------------ */

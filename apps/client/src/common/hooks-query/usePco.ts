@@ -96,10 +96,15 @@ export function usePcoKnownItems(serviceTypeId: string | undefined, enabled: boo
  * hard: the rules it is resolved through change from the same page, and a stale
  * row would say the import will do something it will not.
  */
-export function usePcoPlanSheet(serviceTypeId: string | undefined, planId: string | undefined) {
+export function usePcoPlanSheet(
+  serviceTypeId: string | undefined,
+  planId: string | undefined,
+  /** which day of the plan, since a midweek rehearsal is a different morning */
+  targetDate?: string,
+) {
   const { data, isFetching, isError, error, refetch } = useQuery<PcoPlanSheet>({
-    queryKey: [...PCO_PLAN_SHEET, serviceTypeId, planId],
-    queryFn: () => getPcoPlanSheet(serviceTypeId as string, planId as string),
+    queryKey: [...PCO_PLAN_SHEET, serviceTypeId, planId, targetDate],
+    queryFn: () => getPcoPlanSheet(serviceTypeId as string, planId as string, false, targetDate),
     enabled: Boolean(serviceTypeId && planId),
     ...remoteQueryOptions,
   });

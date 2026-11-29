@@ -500,7 +500,13 @@ export async function getPcoKnownItems(serviceTypeId?: string, plansToSample = 4
  * sampling the next few, because the person looking at it is about to import that
  * plan and wants to see the morning, not a summary of the mornings like it.
  */
-export async function getPcoPlanSheet(serviceTypeId: string, planId: string, refresh = false): Promise<PcoPlanSheet> {
+export async function getPcoPlanSheet(
+  serviceTypeId: string,
+  planId: string,
+  refresh = false,
+  /** YYYY-MM-DD; a plan spans several days and each is a different morning */
+  targetDate?: string,
+): Promise<PcoPlanSheet> {
   if (refresh) {
     forgetPcoPlan(serviceTypeId, planId);
   }
@@ -536,7 +542,9 @@ export async function getPcoPlanSheet(serviceTypeId: string, planId: string, ref
    * one being imported.
    */
   const days = groupPlanTimesByDay(planTimes, config.rules.timezone);
-  const buildDay = days.find((day) => day.serviceTimes.length > 0);
+  const buildDay =
+    (targetDate ? days.find((day) => day.dateKey === targetDate) : undefined) ??
+    days.find((day) => day.serviceTimes.length > 0);
 
   return {
     serviceTypeId,
@@ -544,12 +552,14 @@ export async function getPcoPlanSheet(serviceTypeId: string, planId: string, ref
     planId: plan.id,
     planTitle: plan.attributes.title ?? '',
     dates: plan.attributes.dates ?? '',
-    // a plan often carries a midweek rehearsal, and only a day with services can be built
+    // a plan often carries a midweek rehearsal, which is a morning of its own
     availableDays: days.map((day) => ({
       dateKey: day.dateKey,
       label: day.label,
       hasServices: day.serviceTimes.length > 0,
+      hasRehearsal: day.rehearsalTimes.length > 0,
     })),
+    targetDate: buildDay?.dateKey ?? null,
     items: planSheetItems(entry.items, config.rules, serviceTypeId, buildDay, entry.itemTimes),
   };
 }

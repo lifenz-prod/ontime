@@ -87,6 +87,16 @@ function relativeDay(date: string): string | null {
  * already made, and Central PM is untouched by them. That outlives the import,
  * which is why that view says so and offers to put it all back.
  */
+/**
+ * A day of the plan, named for the picker. The label carries the date twice -- once
+ * for a person and once as a key -- and only one of them is worth the width.
+ */
+function dayLabel(day: { label: string; hasServices: boolean }): string {
+  const named = day.label.replace(/\s*\(\d{4}-\d{2}-\d{2}\)/, '');
+  // the marker leads, so a narrow picker truncates the year rather than the point
+  return day.hasServices ? named : `Rehearsal — ${named}`;
+}
+
 export default function PcoImport() {
   const { data: status } = usePcoStatus();
   const { data: rules } = usePcoRules();
@@ -108,7 +118,11 @@ export default function PcoImport() {
   const [result, setResult] = useState<PcoImportResult | null>(null);
   const [error, setError] = useState('');
 
-  const { data: sheet, error: sheetError } = usePcoPlanSheet(selected?.serviceTypeId, selected?.planId);
+  const { data: sheet, error: sheetError } = usePcoPlanSheet(
+    selected?.serviceTypeId,
+    selected?.planId,
+    targetDate || undefined,
+  );
 
   /** plans keep their soonest-first order inside each campus heading */
   const grouped = useMemo(() => {
@@ -211,8 +225,11 @@ export default function PcoImport() {
     setIsRefreshingSheet(true);
     setError('');
     try {
-      const fresh = await getPcoPlanSheet(selected.serviceTypeId, selected.planId, true);
-      ontimeQueryClient.setQueryData([...PCO_PLAN_SHEET, selected.serviceTypeId, selected.planId], fresh);
+      const fresh = await getPcoPlanSheet(selected.serviceTypeId, selected.planId, true, targetDate || undefined);
+      ontimeQueryClient.setQueryData(
+        [...PCO_PLAN_SHEET, selected.serviceTypeId, selected.planId, targetDate || undefined],
+        fresh,
+      );
     } catch (maybeError) {
       setError(maybeAxiosError(maybeError));
     } finally {
@@ -257,7 +274,14 @@ export default function PcoImport() {
     }
   };
 
-  const days = sheet?.availableDays.filter((day) => day.hasServices) ?? [];
+  /**
+   * A plan is several mornings: the Sunday, and the midweek rehearsal it is for.
+   * A day holding only call times is not one of them -- those overlap each other
+   * and the whole morning, and never become entries.
+   */
+  const days = sheet?.availableDays.filter((day) => day.hasServices || day.hasRehearsal) ?? [];
+  const chosenDay = days.find((day) => day.dateKey === (targetDate || sheet?.targetDate));
+  const isRehearsalDay = chosenDay !== undefined && !chosenDay.hasServices;
   const customisedCount = rules && selected ? serviceTypeRulesOf(rules, selected.serviceTypeId).length : 0;
   const planLabel = selected ? `${selected.serviceTypeName}, ${sheet?.dates || selected.dates || selected.date}` : '';
   const span = morning ? morningSpan(morning) : '';
@@ -271,7 +295,8 @@ export default function PcoImport() {
         </Button>
       </div>
       <div className={style.subtitle}>
-        Build the rundown for a Sunday from its Planning Center plan. You cannot import while a show is running.
+        Build the rundown for a service or a rehearsal from its Planning Center plan. You cannot import while a show is
+        running.
       </div>
 
       {status && !status.hasCredentials && (
@@ -350,15 +375,15 @@ export default function PcoImport() {
             {days.length > 1 && (
               <Select
                 size='sm'
-                width='14rem'
+                width='17rem'
                 variant='ontime'
                 aria-label='Which day of the plan to import'
-                value={targetDate || days[0].dateKey}
+                value={targetDate || sheet?.targetDate || days[0].dateKey}
                 onChange={(event) => setTargetDate(event.target.value)}
               >
                 {days.map((day) => (
                   <option key={day.dateKey} value={day.dateKey}>
-                    {day.label}
+                    {dayLabel(day)}
                   </option>
                 ))}
               </Select>
@@ -402,8 +427,9 @@ export default function PcoImport() {
             {sheet && view === 'import' && (
               <>
                 <div className={style.sectionHint}>
-                  The whole morning, not just the run sheet: the production run read from the plan&apos;s rehearsal
-                  times, then the items themselves.
+                  {isRehearsalDay
+                    ? 'The rehearsal as the plan times it. The run sheet belongs to the service, so it is not imported.'
+                    : "The whole morning, not just the run sheet: the production run read from the plan's rehearsal times, then the items themselves."}
                 </div>
                 {morning && <PcoMorning morning={morning} />}
               </>
@@ -471,6 +497,7 @@ export default function PcoImport() {
             isOpen={isConfirming}
             planLabel={planLabel}
             entryCount={morning?.rows.length ?? 0}
+            isRehearsal={isRehearsalDay}
             isImporting={isImporting}
             onCancel={() => setIsConfirming(false)}
             onConfirm={runImport}

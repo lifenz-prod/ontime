@@ -90,7 +90,10 @@ export async function getPlanSheet(req: Request, res: Response<PcoPlanSheet | Er
     // the plan is cached while a row is being worked through, so a refresh is how
     // somebody who has just edited it in Planning Center goes back and re-reads
     const refresh = req.query.refresh === 'true';
-    res.status(200).send(await getPcoPlanSheet(serviceTypeId, planId, refresh));
+    // a plan spans several days -- a midweek rehearsal and the Sunday it is for --
+    // and each is laid out differently, so the sheet is built for one of them
+    const targetDate = typeof req.query.targetDate === 'string' ? req.query.targetDate : undefined;
+    res.status(200).send(await getPcoPlanSheet(serviceTypeId, planId, refresh, targetDate));
   } catch (error) {
     sendFailure(res, error);
   }

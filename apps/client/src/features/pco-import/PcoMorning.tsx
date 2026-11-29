@@ -23,13 +23,20 @@ export default function PcoMorning({ morning }: PcoMorningProps) {
     return <div className={style.empty}>This plan has nothing to import.</div>;
   }
 
+  /**
+   * The headings separate the production run from the run sheet. A rehearsal day is
+   * all production run and nothing else, and a heading over the whole list labels
+   * nothing -- so they appear only where there is a line to draw.
+   */
+  const showGroups = new Set(morning.rows.map((row) => morningGroup(row.item))).size > 1;
+
   return (
     <>
       <ol className={style.morning}>
         {morning.rows.map(({ item, children }, index) => {
           const group = morningGroup(item);
           const previous = morning.rows[index - 1];
-          const opensGroup = !previous || morningGroup(previous.item) !== group;
+          const opensGroup = showGroups && (!previous || morningGroup(previous.item) !== group);
 
           return (
             <Fragment key={item.id}>

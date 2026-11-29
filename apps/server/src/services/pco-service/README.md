@@ -164,8 +164,35 @@ rundown is a single day, so the day is chosen explicitly:
 `groupPlanTimesByDay` returns every date the plan touches, and
 `buildRundownFromPlan` takes a `targetDate`. With no `targetDate` it picks the
 first day that actually holds a service time, so the Wednesday rehearsal is never
-mistaken for the service day. Asking for a day with no services is an error, not
-a silent empty rundown.
+mistaken for the service day.
+
+### A day that holds no service
+
+The rehearsal is a run somebody calls, so a day with no service time builds too,
+through `buildRehearsalDay`. It is the plan's own rehearsal times and nothing
+else: the Wednesday before a Sunday is routinely call time, band and vocals
+apart, circle time, vocal soundcheck, mix changes and the worship rehearsal, all
+named and timed on the plan.
+
+The run sheet is not read. It belongs to the service, and laying it out on a
+Wednesday would invent a service that is not happening. For the same reason the
+lead-in and the inferred entries are left out -- both are anchored to a service
+start the day does not have. One service is configured, so the dual-service
+mirror generates nothing; a rehearsal happens once.
+
+A day holding only staffing call times is still an error. Those overlap each
+other and the whole morning, and are not a run.
+
+### A time that spans the whole session
+
+Plans open an evening with an umbrella time -- `*REHEARSAL REMINDER* 18:30-20:00`
+-- that contains every real step. Taken at face value it swallows all of them as
+overlaps and leaves a single 90-minute entry under the reminder's name, so
+`rehearsalSteps` treats a time holding two or more others as the session rather
+than a step of it: no row, and its name noted on the first step inside it.
+
+Containment is strict. Two times with exactly the same span are the band and the
+vocalists in different rooms, and neither of them is the session.
 
 ## Recalling a plan
 
@@ -501,9 +528,8 @@ builder or any calling code.
 
 ## Not done yet
 
-- Building a plan for a chosen day. `buildRundownFromPlan` takes a `targetDate` and
-  reports `availableDays`, and the import route accepts one, but neither the panel
-  nor a recall offers the choice yet.
+- Choosing a day on a recall. The import page offers every day the plan touches,
+  services or rehearsal, but a recall still takes the first day with a service.
 - Editing hand-written pattern rules in the panel, and reordering rules.
 - Honouring `ItemTime` divergence instead of only warning about it.
 - A length for a timed heading. The plan states when the briefing starts and not
