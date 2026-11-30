@@ -1,4 +1,4 @@
-import { isOntimeEvent, type PcoPinnedServiceType, type PcoRules } from 'ontime-types';
+import { isOntimeBlock, isOntimeEvent, type PcoPinnedServiceType, type PcoRules } from 'ontime-types';
 import { describe, expect, it } from 'vitest';
 
 import { defaultPcoRules } from '../pcoRules.js';
@@ -749,6 +749,9 @@ describe('an item that lists what it includes, on the import page', () => {
  * asserted against each other on the real 23 August Central AM sheet rather than
  * against numbers typed out twice.
  *
+ * The page lists the run sheet once and the import lays it out once per service, so
+ * the comparison is against the first of them.
+ *
  * Sheet order and rundown order coincide here because the plan's timed headings are
  * its first two items. A plan that stated a time halfway down its sheet would list
  * that row where the sheet puts it and import it where the clock puts it, which this
@@ -760,15 +763,20 @@ describe('the import page and the import itself', () => {
   const sunday = days.find((day) => day.serviceTimes.length > 0);
 
   it('agree on the title, the clock time and the length of every entry', () => {
-    const built = buildRundownFromPlan({
+    const result = buildRundownFromPlan({
       plan: centralAmPlan,
       planTimes: centralAmPlanTimes,
       items: fullItems,
       itemTimes: fullItemTimes,
       rules,
       serviceTypeId: '156118',
-    })
-      .rundown.filter(isOntimeEvent)
+    });
+    const secondServiceAt = result.rundown.findIndex(
+      (entry) => isOntimeBlock(entry) && entry.title === result.serviceProfiles.services[1].name,
+    );
+    const built = result.rundown
+      .slice(0, secondServiceAt)
+      .filter(isOntimeEvent)
       .map((event) => [event.title, event.timeStart, event.duration]);
 
     const listed = planSheetItems(fullItems, rules, '156118', sunday, fullItemTimes)
@@ -789,6 +797,8 @@ describe('the import page and the import itself', () => {
       ['Doors Open // 11am', 'ignored'],
       ['Doors Open // 9am', 'event'],
     ]);
+    // listed as left out because the page shows the 9am; the import still builds
+    // it into the 11am, which is the service PCO puts it in
     expect(doors[0].excludedFrom).toBe('9AM SERVICE');
     // and the one that is imported carries the online message merged into it
     expect(doors[1].duration).toBe(13 * 60_000 + 20 * 1000);

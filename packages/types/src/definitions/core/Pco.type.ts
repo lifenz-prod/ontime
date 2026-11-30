@@ -604,9 +604,10 @@ export type PcoPlanSheetItem = {
   /**
    * The service this item is excluded from in Planning Center, for one half of a
    * per-service pair -- a plan routinely holds "Doors Open // 9am" and
-   * "Doors Open // 11am" as two items, each excluded from the other's time. Only the
-   * master's half is imported; the mirror generates the rest, so importing both
-   * would double them. Null for a row that belongs to every service.
+   * "Doors Open // 11am" as two items, each excluded from the other's time. This
+   * page lays out one service, so the other's half is listed as left out -- the
+   * import still builds it, into the service it belongs to. Null for a row that
+   * belongs to every service.
    */
   excludedFrom?: string | null;
   /** everything the row's controls edit, already resolved through the rules */
@@ -625,6 +626,11 @@ export type PcoPlanSheet = {
   availableDays: { dateKey: string; label: string; hasServices: boolean; hasRehearsal: boolean }[];
   /** the day this sheet was laid out for, which is what `items` describes */
   targetDate: string | null;
+  /**
+   * The services that day holds, named as the rundown will name them. The sheet
+   * lays out the first of them; the import builds every one, from its own times.
+   */
+  services: string[];
   items: PcoPlanSheetItem[];
 };
 

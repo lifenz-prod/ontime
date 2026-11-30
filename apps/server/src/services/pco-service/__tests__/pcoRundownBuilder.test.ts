@@ -118,6 +118,16 @@ const item = (
 const boundaryIndexOf = (result: ReturnType<typeof build>): number =>
   result.rundown.findIndex((entry) => entry.id === result.serviceProfiles.boundaryBlockId);
 
+/** the entries under one service's block, up to where the next service begins */
+const sectionOf = (result: ReturnType<typeof build>, index: number): OntimeRundownEntry[] => {
+  const opens = result.serviceProfiles.services.map((service, position) =>
+    position === 0
+      ? boundaryIndexOf(result)
+      : result.rundown.findIndex((entry) => isOntimeBlock(entry) && titleOf(entry) === service.name),
+  );
+  return result.rundown.slice(opens[index] + 1, opens[index + 1] ?? result.rundown.length);
+};
+
 describe('timezone handling', () => {
   it('reads a UTC timestamp as an Auckland time of day', () => {
     // 21:00Z in August is 09:00 NZST the following morning
@@ -504,8 +514,14 @@ describe('sectioning', () => {
 });
 
 describe('per-service item variants', () => {
-  it('drops the 11am doors item, which PCO excludes from the 9am', () => {
-    expect(titles(build().rundown)).not.toContain('Doors Open // 11am');
+  it('gives each service the doors item PCO wrote for it', () => {
+    const result = build();
+    // the two are a minute apart in length and each is excluded from the other
+    expect(titles(sectionOf(result, 0))).toContain('Doors Open');
+    expect(titles(sectionOf(result, 1))).toContain('Doors Open');
+    expect(titles(result.rundown)).not.toContain('Doors Open // 11am');
+    expect(eventNamed(sectionOf(result, 0), 'Doors Open').duration).toBe(at(0, 12, 20));
+    expect(eventNamed(sectionOf(result, 1), 'Doors Open').duration).toBe(at(0, 13, 20));
   });
 
   it('strips the service suffix from the item it keeps', () => {
@@ -514,14 +530,17 @@ describe('per-service item variants', () => {
     expect(titles(rundown)).not.toContain('Doors Open // 9am');
   });
 
-  it('says which items it left out and why', () => {
-    expect(build().warnings.join('\n')).toMatch(/Excluded from the 9am service.*"Doors Open \/\/ 11am"/);
+  it('says what each service left out and why', () => {
+    const warnings = build().warnings.join('\n');
+    expect(warnings).toMatch(/Excluded from 9am in Planning Center.*"Doors Open \/\/ 11am"/);
+    expect(warnings).toMatch(/Excluded from 11am in Planning Center.*"Doors Open \/\/ 9am"/);
   });
 
-  it('keeps both variants when master exclusions are not respected', () => {
-    const { rundown } = build({ rules: { ...rules, respectMasterExclusions: false } });
+  it('keeps both variants in both services when exclusions are not respected', () => {
+    const result = build({ rules: { ...rules, respectMasterExclusions: false } });
     // both survive, and both lose their suffix, which is exactly the double-up to avoid
-    expect(titles(rundown).filter((title) => title === 'Doors Open')).toHaveLength(2);
+    expect(titles(sectionOf(result, 0)).filter((title) => title === 'Doors Open')).toHaveLength(2);
+    expect(titles(sectionOf(result, 1)).filter((title) => title === 'Doors Open')).toHaveLength(2);
   });
 
   it('leaves titles alone when the strip rule is empty', () => {
@@ -578,7 +597,7 @@ describe('timer rules', () => {
 });
 
 describe('service profiles', () => {
-  it('derives the mirror offset from the gap between the two service times', () => {
+  it('records one service per plan time, and the gap between them', () => {
     const { serviceProfiles } = build();
 
     expect(serviceProfiles.services).toHaveLength(2);
@@ -586,28 +605,54 @@ describe('service profiles', () => {
     expect(serviceProfiles.services[1]).toMatchObject({ name: '11am', offset: 2 * MILLIS_PER_HOUR });
   });
 
+  it('asks not to be mirrored, since both services are in the rundown', () => {
+    expect(build().serviceProfiles.mirrored).toBe(false);
+  });
+
   it('falls back to the PCO plan time name when no name is configured', () => {
     const { serviceProfiles } = build({ rules: { ...rules, serviceNames: [] } });
     expect(serviceProfiles.services.map((service) => service.name)).toEqual(['9:00 AM', '11:00 AM']);
   });
+
+  it('takes a configured name for the service it names', () => {
+    const { serviceProfiles } = build({ rules: { ...rules, serviceNames: ['9AM SERVICE', '11AM SERVICE'] } });
+    expect(serviceProfiles.services.map((service) => service.name)).toEqual(['9AM SERVICE', '11AM SERVICE']);
+  });
+
+  it('will not call a four o\'clock performance the 11am', () => {
+    // a production plan's performances are unnamed service times on days of their
+    // own, so the configured list lands on them by position and means nothing
+    const performances: PcoPlanTime[] = [
+      {
+        type: 'PlanTime',
+        id: 'p-1',
+        attributes: { name: null, starts_at: '2026-12-12T03:00:00Z', ends_at: null, time_type: 'service' },
+      },
+      {
+        type: 'PlanTime',
+        id: 'p-2',
+        attributes: { name: null, starts_at: '2026-12-12T06:00:00Z', ends_at: null, time_type: 'service' },
+      },
+    ];
+    const { serviceProfiles } = build({ planTimes: performances });
+
+    // 03:00Z is 4pm in Auckland in December, where NZDT is UTC+13
+    expect(serviceProfiles.services.map((service) => service.name)).toEqual(['4pm Service', '7pm Service']);
+  });
 });
 
-describe('divergence the offset mirror cannot express', () => {
-  it('warns that the 11am has no Online Pre Service Message', () => {
-    expect(build().warnings.join('\n')).toMatch(
-      /"Online Pre Service Message" is excluded from the 11:00 AM service.*mirror will still include it/,
-    );
+describe('what the two services do not share', () => {
+  it('builds the Online Pre Service Message into the 9am and leaves it out of the 11am', () => {
+    const result = build();
+
+    expect(titles(sectionOf(result, 0))).toContain('Online Pre Service Message');
+    expect(titles(sectionOf(result, 1))).not.toContain('Online Pre Service Message');
   });
 
-  it('stays quiet about the prayer meeting, which is in PRE and never mirrored', () => {
-    const prayerWarnings = build().warnings.filter(
-      (warning) => warning.includes('Prayer Meeting') && warning.includes('excluded'),
-    );
-    expect(prayerWarnings).toEqual([]);
-  });
+  it('gives each service the same rundown when PCO draws no distinction', () => {
+    const result = build({ itemTimes: [] });
 
-  it('stays quiet when the two services match', () => {
-    expect(build({ itemTimes: [] }).warnings.join('\n')).not.toMatch(/excluded from/);
+    expect(titles(sectionOf(result, 1)).filter(Boolean)).toEqual(titles(sectionOf(result, 0)));
   });
 
   it('warns that the plan spans more than one day', () => {
@@ -637,45 +682,53 @@ describe('preAnchor', () => {
   });
 });
 
-describe('handing off to the existing dual-service mirror', () => {
+describe('the second service, read off the plan rather than copied forward', () => {
   it('reproduces the 11am column of the run sheet', () => {
-    const result = build();
-    const mirrored = regenerateInstances(result.rundown, result.serviceProfiles);
-    const eleven = mirrored.filter((entry) => entry.generatedFor === result.serviceProfiles.services[1].id);
-
-    const clone = (title: string): OntimeEvent => {
-      const master = eventNamed(result.rundown, title);
-      const found = eleven.filter(isOntimeEvent).find((entry) => entry.mirrorOf === master.id);
-      if (!found) {
-        throw new Error(`no 11am clone of "${title}"`);
-      }
-      return found;
-    };
+    const eleven = sectionOf(build(), 1);
+    const row = (title: string): OntimeEvent => eventNamed(eleven, title);
 
     // every one of these is read off the 11:00am column
-    expect(clone('Doors Open').timeStart).toBe(at(10, 45));
-    expect(clone('Pre Service Video').timeStart).toBe(at(10, 58, 20));
-    expect(clone('I Thank God').timeStart).toBe(at(11));
-    expect(clone('Jesus Have It All').timeStart).toBe(at(11, 9, 30));
-    expect(clone('Message').timeStart).toBe(at(11, 26));
-    expect(clone('EOS Announcements').timeStart).toBe(at(12, 11));
-    expect(clone('End').timeStart).toBe(at(12, 12));
+    expect(row('Doors Open').timeStart).toBe(at(10, 45));
+    expect(row('Pre Service Video').timeStart).toBe(at(10, 58, 20));
+    expect(row('I Thank God').timeStart).toBe(at(11));
+    expect(row('Jesus Have It All').timeStart).toBe(at(11, 9, 30));
+    expect(row('Message').timeStart).toBe(at(11, 26));
+    expect(row('EOS Announcements').timeStart).toBe(at(12, 11));
+    expect(row('End').timeStart).toBe(at(12, 12));
   });
 
-  it('opens the mirrored section with a block named after the service', () => {
-    const result = build();
-    const mirrored = regenerateInstances(result.rundown, result.serviceProfiles);
-    const eleven = mirrored.filter((entry) => entry.generatedFor === result.serviceProfiles.services[1].id);
+  it('opens with a block named after the service', () => {
+    const { rundown, serviceProfiles } = build();
+    const blocks = rundown.filter(isOntimeBlock).filter((block) => titleOf(block) === '11am');
 
-    expect(eleven[0]).toMatchObject({ type: SupportedEvent.Block, title: '11am' });
+    expect(blocks).toHaveLength(1);
+    expect(serviceProfiles.boundaryBlockId).not.toBe(blocks[0].id);
   });
 
-  it('leaves the PRE section un-mirrored so it only runs once', () => {
+  it('leaves the PRE section out of it, so the morning runs once', () => {
+    const { rundown } = build();
+
+    expect(rundown.filter((entry) => titleOf(entry) === 'Prayer Meeting')).toHaveLength(1);
+    expect(rundown.filter((entry) => titleOf(entry) === 'Doors Open')).toHaveLength(2);
+  });
+
+  it('carries the 9am into it with a blank cue over the gap between them', () => {
+    const result = build();
+    const nine = sectionOf(result, 0).filter(isOntimeEvent);
+    const eleven = sectionOf(result, 1).filter(isOntimeEvent);
+    const [handover, doors] = eleven;
+
+    expect(handover.title).toBe('');
+    expect(handover.timeStart).toBe(nine.at(-1)?.timeEnd);
+    expect(handover.timeEnd).toBe(doors.timeStart);
+    expect(doors.title).toBe('Doors Open');
+  });
+
+  it('is left alone by the mirror, which would otherwise add a third service', () => {
     const result = build();
     const mirrored = regenerateInstances(result.rundown, result.serviceProfiles);
 
-    expect(mirrored.filter((entry) => titleOf(entry) === 'Prayer Meeting')).toHaveLength(1);
-    expect(mirrored.filter((entry) => titleOf(entry) === 'Doors Open')).toHaveLength(2);
+    expect(mirrored).toEqual(result.rundown);
   });
 });
 
@@ -948,9 +1001,9 @@ describe('what a heading becomes', () => {
       expect(titles(rundown)).not.toContain(title);
     }
     // End and Message are each a heading AND an item on this sheet, so one of each
-    // survives: what is dropped is the heading
-    expect(titles(rundown).filter((title) => title === 'End')).toHaveLength(1);
-    expect(titles(rundown).filter((title) => title === 'Message')).toHaveLength(1);
+    // survives per service: what is dropped is the heading
+    expect(titles(rundown).filter((title) => title === 'End')).toHaveLength(2);
+    expect(titles(rundown).filter((title) => title === 'Message')).toHaveLength(2);
     // dropping the headings moves nothing: they carry no length
     expect(eventNamed(rundown, 'I Thank God').timeStart).toBe(at(9));
   });
@@ -996,12 +1049,12 @@ describe('a PRE section nothing on the run sheet closes', () => {
 });
 
 describe('linking each entry to the one above it', () => {
-  it('links everything except the first entry of the morning', () => {
-    const { rundown } = build();
-    const events = rundown.filter(isOntimeEvent);
+  it('links everything except the first entry of the morning and the head of the 11am', () => {
+    const result = build();
+    const events = result.rundown.filter(isOntimeEvent);
+    const eleven = sectionOf(result, 1).filter(isOntimeEvent);
 
-    expect(events[0].linkStart).toBeNull();
-    expect(events.slice(1).every((event) => event.linkStart !== null)).toBe(true);
+    expect(events.filter((event) => event.linkStart === null)).toEqual([events[0], eleven[0], eleven[1]]);
   });
 
   it('links across the boundary block, since the times meet there', () => {
@@ -1014,20 +1067,15 @@ describe('linking each entry to the one above it', () => {
     expect(above.timeEnd).toBe(doors.timeStart);
   });
 
-  it('leaves the mirrored service unlinked at its head and linked after it', () => {
-    const result = build();
-    const mirrored = regenerateInstances(result.rundown, result.serviceProfiles);
-    const eleven = mirrored
-      .filter((entry) => entry.generatedFor === result.serviceProfiles.services[1].id)
-      .filter(isOntimeEvent);
+  it('leaves the 11am unlinked at its head and linked after it', () => {
+    const eleven = sectionOf(build(), 1).filter(isOntimeEvent);
 
-    // the generated section opens with the blank lead-in cue counting down to its
-    // first real cue, and linking either of them would drag the 11am back to the
-    // end of the 9am
-    const [leadIn, firstCue] = eleven;
-    expect(leadIn).toMatchObject({ title: '', linkStart: null });
+    // the section opens with the blank cue counting down to its first real cue, and
+    // linking either of them would have a 9am that ran long take the 11am with it
+    const [handover, firstCue] = eleven;
+    expect(handover).toMatchObject({ title: '', linkStart: null });
     expect(firstCue).toMatchObject({ title: 'Doors Open', linkStart: null });
-    expect(leadIn.timeEnd).toBe(firstCue.timeStart);
+    expect(handover.timeEnd).toBe(firstCue.timeStart);
 
     expect(eleven.slice(2).every((event) => event.linkStart !== null)).toBe(true);
   });
@@ -1137,9 +1185,10 @@ describe('the corrected rundown', () => {
    * exported. Every row of that export is below, so a rule that stops reproducing
    * it fails here and names the row that moved.
    *
-   * Only the 9am is asserted: the 11am in the export is the dual-service mirror's
-   * work, not the builder's, and is covered by "handing off to the existing
-   * dual-service mirror" above.
+   * Both services are asserted. The plan makes the 11am the 9am two hours later,
+   * which is why the export reads that way -- but it is built from the 11am's own
+   * plan time and its own exclusions, so the two agreeing is a result rather than
+   * an assumption.
    */
   const result = buildRundownFromPlan({
     plan,
@@ -1192,10 +1241,21 @@ describe('the corrected rundown', () => {
     ['End', at(10, 12), 0],
   ];
 
+  /**
+   * The 11am column of the same export: every row of the 9am two hours later,
+   * opened by the blank cue that carries one service into the next.
+   */
+  const eleven: [title: string, start: number, duration: number][] = [
+    ['', at(10, 12), at(0, 33)],
+    ...corrected
+      .slice(corrected.findIndex(([title]) => title === 'Doors Open'))
+      .map(([title, start, duration]): [string, number, number] => [title, start + 2 * MILLIS_PER_HOUR, duration]),
+  ];
+
   it('reproduces every row', () => {
     const actual = result.rundown.filter(isOntimeEvent).map((event) => [event.title, event.timeStart, event.duration]);
 
-    expect(actual).toEqual(corrected);
+    expect(actual).toEqual([...corrected, ...eleven]);
   });
 
   it('holds durations from the message to the end of the service', () => {
@@ -1206,23 +1266,24 @@ describe('the corrected rundown', () => {
     expect(eventNamed(result.rundown, 'Praise & Worship').countToEnd).toBe(true);
   });
 
-  it('links every entry except the first of the morning and the one after the gap', () => {
+  it('links every entry except the first of the morning, the one after the gap and the 11am', () => {
     const events = result.rundown.filter(isOntimeEvent);
     expect(events[0].title).toBe('Power On');
 
-    // the plan leaves 06:25 to 06:30 to nobody, so the call time starts on its own
+    // the plan leaves 06:25 to 06:30 to nobody, so the call time starts on its own;
+    // the blank cue and the doors it leads to hold the 11am where the plan put it
     const unlinked = events.filter((event) => event.linkStart === null).map((event) => event.title);
-    expect(unlinked).toEqual(['Power On', 'Call Time - Creative Team']);
+    expect(unlinked).toEqual(['Power On', 'Call Time - Creative Team', '', 'Doors Open']);
   });
 
   it('marks every event public', () => {
     expect(result.rundown.filter(isOntimeEvent).every((event) => event.isPublic)).toBe(true);
   });
 
-  it('has one block, naming the service, where the hand correction put it', () => {
+  it('has a block per service, the first where the hand correction put it', () => {
     const blocks = result.rundown.filter(isOntimeBlock);
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0].title).toBe('9AM SERVICE');
+    expect(blocks.map(titleOf)).toEqual(['9AM SERVICE', '11AM SERVICE']);
+    expect(blocks[0].id).toBe(result.serviceProfiles.boundaryBlockId);
 
     const index = boundaryIndexOf(result);
     // the entry the follow-on adds belongs to PRE with the meeting it ends
@@ -1489,14 +1550,14 @@ describe('an item held to a length, handing the rest to what follows', () => {
   /**
    * The shipped pair get this for free, since "End Of Prayer Meeting" matches the
    * boundary pattern itself. Renaming it must not put it on the service side, where
-   * the dual-service mirror would generate a second one an hour later.
+   * every service would run it again.
    */
   it('keeps the entry it adds on the PRE side of the boundary, whatever it is called', () => {
     const result = held('25:00', {
       followOn: [{ name: 'end of prayer meeting', match: { titleContains: 'prayer meeting' }, title: 'Stage Reset' }],
     });
 
-    expect(titles(result.rundown)).toEqual(['Prayer Meeting', 'Stage Reset', '9AM SERVICE']);
+    expect(titles(result.rundown)).toEqual(['Prayer Meeting', 'Stage Reset', '9AM SERVICE', '11AM SERVICE']);
     expect(boundaryIndexOf(result)).toBe(2);
   });
 

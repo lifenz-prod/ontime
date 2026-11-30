@@ -32,7 +32,7 @@ import {
 
 import PcoImportConfirm from './PcoImportConfirm';
 import PcoMorning from './PcoMorning';
-import { buildMorning, morningSpan } from './pcoMorningUtils';
+import { buildMorning, listOf, morningSpan } from './pcoMorningUtils';
 import PcoRunSheet from './PcoRunSheet';
 
 import style from './PcoImport.module.scss';
@@ -282,6 +282,8 @@ export default function PcoImport() {
   const days = sheet?.availableDays.filter((day) => day.hasServices || day.hasRehearsal) ?? [];
   const chosenDay = days.find((day) => day.dateKey === (targetDate || sheet?.targetDate));
   const isRehearsalDay = chosenDay !== undefined && !chosenDay.hasServices;
+  /** the services beyond the one the page lays out, which are imported all the same */
+  const laterServices = sheet?.services.slice(1) ?? [];
   const customisedCount = rules && selected ? serviceTypeRulesOf(rules, selected.serviceTypeId).length : 0;
   const planLabel = selected ? `${selected.serviceTypeName}, ${sheet?.dates || selected.dates || selected.date}` : '';
   const span = morning ? morningSpan(morning) : '';
@@ -430,6 +432,12 @@ export default function PcoImport() {
                   {isRehearsalDay
                     ? 'The rehearsal as the plan times it. The run sheet belongs to the service, so it is not imported.'
                     : "The whole morning, not just the run sheet: the production run read from the plan's rehearsal times, then the items themselves."}
+                  {laterServices.length > 0 &&
+                    ` Laid out here for ${sheet.services[0]}; ${listOf(laterServices)} ${
+                      laterServices.length === 1
+                        ? 'is imported as well, from its own times'
+                        : 'are imported as well, each from its own times'
+                    } in Planning Center.`}
                 </div>
                 {morning && <PcoMorning morning={morning} />}
               </>
@@ -498,6 +506,7 @@ export default function PcoImport() {
             planLabel={planLabel}
             entryCount={morning?.rows.length ?? 0}
             isRehearsal={isRehearsalDay}
+            services={sheet?.services ?? []}
             isImporting={isImporting}
             onCancel={() => setIsConfirming(false)}
             onConfirm={runImport}

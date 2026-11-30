@@ -388,6 +388,8 @@ export function parseServiceProfiles(jsonData: Partial<DatabaseModel>): ServiceP
       (service) =>
         typeof service?.id === 'string' && typeof service?.name === 'string' && typeof service?.offset === 'number',
     ),
+    // absent in a project written before the flag existed, which mirrored
+    mirrored: maybeProfiles.mirrored !== false,
   };
 }
 

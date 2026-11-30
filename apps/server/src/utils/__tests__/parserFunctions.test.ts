@@ -20,6 +20,7 @@ import {
   parseViewSettings,
   sanitiseCustomFields,
 } from '../parserFunctions.js';
+import { parseServiceProfiles } from '../parser.js';
 
 describe('parseRundown()', () => {
   it('returns an empty array if no rundown is given', () => {
@@ -416,5 +417,18 @@ describe('parseRundown() migrations', () => {
       timerType: TimerType.CountDown,
       countToEnd: false,
     });
+  });
+});
+
+describe('parseServiceProfiles()', () => {
+  const services = [{ id: 'svc-9', name: '9am', offset: 0 }];
+
+  it('mirrors by default, which is what a project written before the flag did', () => {
+    expect(parseServiceProfiles({ serviceProfiles: { boundaryBlockId: 'b', services } }).mirrored).toBe(true);
+  });
+
+  it('keeps a rundown that holds every service from being mirrored', () => {
+    const parsed = parseServiceProfiles({ serviceProfiles: { boundaryBlockId: 'b', services, mirrored: false } });
+    expect(parsed.mirrored).toBe(false);
   });
 });

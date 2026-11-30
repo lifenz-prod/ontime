@@ -188,7 +188,11 @@ function getServiceProfiles(): Readonly<ServiceProfiles> {
 }
 
 async function setServiceProfiles(newData: ServiceProfiles): ReadonlyPromise<ServiceProfiles> {
-  db.data.serviceProfiles = { boundaryBlockId: newData.boundaryBlockId, services: [...newData.services] };
+  db.data.serviceProfiles = {
+    boundaryBlockId: newData.boundaryBlockId,
+    services: [...newData.services],
+    mirrored: newData.mirrored !== false,
+  };
   await persist();
   return db.data.serviceProfiles;
 }

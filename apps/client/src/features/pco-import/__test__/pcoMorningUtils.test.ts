@@ -90,10 +90,10 @@ describe('buildMorning', () => {
 });
 
 describe('leftOutReason', () => {
-  it('says a half of a per-service pair belongs to the other service', () => {
+  it('says a half of a per-service pair is imported into the service it belongs to', () => {
     const reason = leftOutReason(item({ disposition: 'ignored', excludedFrom: '9AM SERVICE' }));
 
-    expect(reason).toContain('other service');
+    expect(reason).toContain('imported into the service it does belong to');
   });
 
   it('calls a heading a heading', () => {

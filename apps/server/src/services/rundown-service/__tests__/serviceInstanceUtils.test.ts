@@ -156,6 +156,14 @@ describe('regenerateInstances()', () => {
     expect(result).toHaveLength(baseRundown.length);
   });
 
+  it('generates nothing when the rundown already holds every service', () => {
+    // a Planning Center import writes each service from its own plan time, so
+    // generating here would append a second copy of the first one
+    const result = regenerateInstances(baseRundown, { ...dualServiceProfiles, mirrored: false });
+
+    expect(result).toEqual(baseRundown.filter((entry) => !entry.generatedFor));
+  });
+
   it('wraps generated times over midnight', () => {
     const profiles: ServiceProfiles = {
       boundaryBlockId: 'boundary',

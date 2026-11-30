@@ -83,6 +83,11 @@ credentials, pinned service types and defaults. Server side is
 `services/pco-service` — see its README, which carries the API's quirks and the
 timing model.
 
+A PCO rundown does **not** use the dual-service mirror below: the plan states every
+service's own start and its own per-item exclusions, so each one is built from
+those and `serviceProfiles.mirrored` comes back `false`. Google Sheet imports and
+hand-built rundowns still mirror.
+
 ## Releases (beta + stable)
 
 Releases are driven entirely by the **git tag**. Pushing a tag triggers all three release workflows at once: `build.yml` builds the desktop binaries and creates the GitHub Release, and `build_cli.yml` (npm) and `build_docker.yml` (Docker Hub) run alongside it.

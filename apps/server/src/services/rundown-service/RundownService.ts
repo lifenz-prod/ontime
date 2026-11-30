@@ -263,6 +263,10 @@ function shouldRegenerateInstances(affectedIds: string[] | true): boolean {
   if (!serviceProfiles.boundaryBlockId || serviceProfiles.services.length < 2) {
     return false;
   }
+  // every service is authored, so editing one says nothing about the others
+  if (serviceProfiles.mirrored === false) {
+    return false;
+  }
 
   const rundown = cache.getPersistedRundown();
   const boundaryIndex = rundown.findIndex((entry) => entry.id === serviceProfiles.boundaryBlockId);

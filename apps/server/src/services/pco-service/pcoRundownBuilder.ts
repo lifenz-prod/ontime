@@ -1,15 +1,20 @@
 /**
  * Turns a Planning Center plan into an Ontime rundown.
  *
- * Shape of the output, which is exactly what the fork's dual-service mirror expects:
+ * Shape of the output:
  *
- *   [ PRE entries ... ]        <- run once, never duplicated
- *   [ boundary block "9am" ]   <- serviceProfiles.boundaryBlockId
- *   [ service entries ... ]    <- the master section
+ *   [ PRE entries ... ]         <- the production morning, run once
+ *   [ block "9AM Service" ]     <- serviceProfiles.boundaryBlockId
+ *   [ 9am entries ... ]
+ *   [ block "11AM Service" ]
+ *   [ 11am entries ... ]
  *
- * The 11am is NOT written here. It is derived by regenerateInstances() from the
- * ServiceProfile offset, which we compute from the gap between the plan's two
- * service times. That keeps "9am is master" true for imports as well as edits.
+ * Every service the plan states is written here, each laid out against its own
+ * plan time and its own exclusions. Nothing is copied forward from the first:
+ * PCO knows when the 11am starts and what it leaves out, so asking it is both
+ * simpler and truer than shifting the 9am by two hours. The rundown comes back
+ * with `mirrored: false` so that `regenerateInstances` leaves it alone rather
+ * than appending a second copy of the first service.
  *
  * PCO items carry durations but no absolute start times, so times are accumulated
  * forward from a plan time's starts_at.
@@ -36,7 +41,7 @@ import {
   TimeStrategy,
   TimerType,
 } from 'ontime-types';
-import { dayInMs, generateId } from 'ontime-utils';
+import { dayInMs, generateId, MILLIS_PER_MINUTE } from 'ontime-utils';
 
 import { event as eventDef } from '../../models/eventsDefinition.js';
 
@@ -487,6 +492,9 @@ function applyEffect(event: OntimeEvent, effect: PcoRuleEffect): OntimeEvent {
   return next;
 }
 
+/** an entry with the time of day it was placed at, which is what orders a section */
+type Positioned = { sortKey: number; entry: OntimeRundownEntry };
+
 function makeEvent(args: {
   title: string;
   note: string;
@@ -520,6 +528,7 @@ function makeEvent(args: {
 export type ExclusionLookup = {
   isExcludedFrom: (itemId: string, planTimeId: string) => boolean;
   lengthOverride: (itemId: string, planTimeId: string) => number | null;
+  lengthOffset: (itemId: string, planTimeId: string) => number;
 };
 
 export function buildExclusionLookup(itemTimes: PcoItemTime[]): ExclusionLookup {
@@ -534,81 +543,122 @@ export function buildExclusionLookup(itemTimes: PcoItemTime[]): ExclusionLookup 
 
   return {
     isExcludedFrom: (itemId, planTimeId) => byPair.get(`${itemId}:${planTimeId}`)?.attributes.exclude === true,
+    /**
+     * The length this service gives the item, where it gives one.
+     *
+     * PCO writes 0 for "no length of my own" rather than leaving it null: every
+     * ItemTime on these plans reads 0, including the ones against items that are
+     * plainly not zero seconds. So a zero is read as silence, not as an
+     * instruction to collapse the item.
+     */
     lengthOverride: (itemId, planTimeId) => {
-      const found = byPair.get(`${itemId}:${planTimeId}`);
-      const length = found?.attributes.length;
-      return length === null || length === undefined ? null : length;
+      const length = byPair.get(`${itemId}:${planTimeId}`)?.attributes.length;
+      return typeof length === 'number' && length > 0 ? length : null;
     },
+    /** seconds this service adds to the item's length, which PCO keeps apart from it */
+    lengthOffset: (itemId, planTimeId) => byPair.get(`${itemId}:${planTimeId}`)?.attributes.length_offset ?? 0,
   };
 }
 
 /* -------------------------------------------------------------------------- */
-/* what the mirror cannot represent                                           */
+/* naming a service                                                           */
+/* -------------------------------------------------------------------------- */
+
+/** a time of day as a person says it: "9am", "7:30pm" */
+function clockLabel(msOfDay: number): string {
+  const totalMinutes = Math.floor(msOfDay / MILLIS_PER_MINUTE);
+  const hours24 = Math.floor(totalMinutes / 60) % 24;
+  const minutes = totalMinutes % 60;
+  const meridiem = hours24 < 12 ? 'am' : 'pm';
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  return minutes === 0 ? `${hours12}${meridiem}` : `${hours12}:${String(minutes).padStart(2, '0')}${meridiem}`;
+}
+
+/**
+ * The clock time a service's name states, if it states one.
+ *
+ * Looser than `parseTitleTime`, which guards against reading a duration in a
+ * heading as a time of day. A service is named for when it happens, so "9AM
+ * SERVICE" and "11:00 AM" both state one and the minutes are optional.
+ */
+function statedTime(name: string): number | null {
+  const match = /\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i.exec(name);
+  if (!match) {
+    return null;
+  }
+  const minutes = Number(match[2] ?? 0);
+  let hours = Number(match[1]);
+  if (hours > 12 || minutes > 59) {
+    return null;
+  }
+  // 12am is midnight and 12pm is noon, so the 12 is the exception in both directions
+  if (hours === 12) {
+    hours = 0;
+  }
+  return ((hours + (match[3].toLowerCase() === 'pm' ? 12 : 0)) * 60 + minutes) * 60 * 1000;
+}
+
+/**
+ * What to call a service.
+ *
+ * The configured names come first: PCO calls the Sunday services "9:00 AM" and
+ * "11:00 AM", and the house calls them "9AM SERVICE" and "11AM SERVICE", which is
+ * what belongs on a rundown a volunteer reads.
+ *
+ * But that list describes one kind of morning, and it is indexed by position, so
+ * on a plan that is not that morning the second name lands on whatever happens to
+ * be second. A configured name that states a time is therefore only taken for a
+ * service starting at that time: the Christmas Spectacular's four performances
+ * are unnamed service times across three days, and the Saturday matinee takes the
+ * clock rather than being called the 11am.
+ */
+export function serviceName(planTime: PcoPlanTime, index: number, rules: PcoRules): string {
+  const startOfDay = localTimeOfDayMs(planTime.attributes.starts_at, rules.timezone);
+
+  const configured = rules.serviceNames[index]?.trim();
+  if (configured) {
+    const claims = statedTime(configured);
+    if (claims === null || claims === startOfDay) {
+      return configured;
+    }
+  }
+
+  return planTime.attributes.name?.trim() || `${clockLabel(startOfDay)} Service`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* carrying one service into the next                                         */
 /* -------------------------------------------------------------------------- */
 
 /**
- * The offset mirror assumes the second service is the first shifted in time.
- * PCO can say otherwise, and we surface it rather than silently flattening it.
+ * The blank cue between one service and the next.
  *
- * Only the master section is mirrored, so `mirroredItemIds` limits the report to
- * items that actually get cloned -- a PRE item excluded from the 11am is fine,
- * because PRE runs once and is never duplicated. Exclusions on the MASTER time
- * are not reported either: those items were already dropped from the rundown.
+ * Between the end of the 9am and the doors opening on the 11am there is a real
+ * interval -- the plan states both ends of it -- and nothing on the run sheet to
+ * fill it. A cue with no title holds it, so the 9am's last cue hands over rather
+ * than stopping, and there is something to count down to doors on.
+ *
+ * It takes its timer setup from the cue it leads into and its end action from the
+ * cue handing over, which is what the generated section did before the services
+ * were read from the plan.
  */
-export function findDivergence(
-  items: PcoItem[],
-  itemTimes: PcoItemTime[],
-  serviceTimes: PcoPlanTime[],
-  mirroredItemIds?: Set<string>,
-): string[] {
-  if (itemTimes.length === 0 || serviceTimes.length < 2) {
-    return [];
-  }
-
-  const masterTimeId = serviceTimes[0].id;
-  const itemsById = new Map(items.map((item) => [item.id, item]));
-  const mirroredNames = new Map(
-    serviceTimes.slice(1).map((time) => [time.id, time.attributes.name || time.attributes.starts_at]),
-  );
-  const warnings: string[] = [];
-
-  for (const itemTime of itemTimes) {
-    const planTimeId = (itemTime.relationships?.plan_time?.data as { id: string } | undefined)?.id;
-    const itemId = (itemTime.relationships?.item?.data as { id: string } | undefined)?.id;
-
-    if (!planTimeId || planTimeId === masterTimeId || !mirroredNames.has(planTimeId)) {
-      continue;
-    }
-    if (!itemId || (mirroredItemIds && !mirroredItemIds.has(itemId))) {
-      continue;
-    }
-
-    const item = itemsById.get(itemId);
-    if (!item) {
-      continue;
-    }
-    const itemTitle = item.attributes.title ?? `item ${itemId}`;
-    const serviceName = mirroredNames.get(planTimeId);
-
-    if (itemTime.attributes.exclude === true) {
-      warnings.push(
-        `"${itemTitle}" is excluded from the ${serviceName} service in Planning Center, but the mirror will still include it.`,
-      );
-    }
-    const overrideLength = itemTime.attributes.length;
-    if (overrideLength !== null && overrideLength !== undefined && overrideLength !== item.attributes.length) {
-      warnings.push(
-        `"${itemTitle}" is ${overrideLength}s in the ${serviceName} service but ${item.attributes.length}s on the plan. The mirror uses the plan length.`,
-      );
-    }
-    if (itemTime.attributes.length_offset) {
-      warnings.push(
-        `"${itemTitle}" has a ${itemTime.attributes.length_offset}s length offset in the ${serviceName} service, which the mirror ignores.`,
-      );
-    }
-  }
-
-  return warnings;
+function makeHandover(into: OntimeEvent, from: OntimeEvent | undefined, timeStart: number): OntimeEvent {
+  return {
+    ...structuredClone(into),
+    id: generateId(),
+    cue: '',
+    title: '',
+    note: '',
+    colour: '',
+    custom: {},
+    triggers: [],
+    linkStart: null,
+    endAction: from?.endAction ?? into.endAction,
+    timeStart,
+    timeEnd: into.timeStart,
+    duration: (into.timeStart - timeStart + dayInMs) % dayInMs,
+    revision: 0,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -628,7 +678,7 @@ export function findDivergence(
  * the same reason the entries the rules add to a Sunday are left out: the lead-in
  * and the inferred entries are anchored to a service start this day does not have.
  *
- * One service, so `regenerateInstances` mirrors nothing -- a rehearsal happens once.
+ * One service, and nothing generated from it -- a rehearsal happens once.
  */
 function buildRehearsalDay(args: {
   plan: PcoPlan;
@@ -721,7 +771,11 @@ function buildRehearsalDay(args: {
 
   return {
     rundown,
-    serviceProfiles: { boundaryBlockId: boundaryBlock.id, services: [{ id: generateId(), name: 'Rehearsal', offset: 0 }] },
+    serviceProfiles: {
+      boundaryBlockId: boundaryBlock.id,
+      services: [{ id: generateId(), name: 'Rehearsal', offset: 0 }],
+      mirrored: false,
+    },
     warnings,
     day,
     availableDays,
@@ -765,566 +819,612 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
     return buildRehearsalDay({ plan, day, availableDays, rules, warnings });
   }
 
-  /* --- services and offsets ------------------------------------------------ */
+  /* --- services ------------------------------------------------------------ */
 
-  const masterTime = day.serviceTimes[0];
-  const masterStartAbs = new Date(masterTime.attributes.starts_at).valueOf();
-  const masterStartOfDay = localTimeOfDayMs(masterTime.attributes.starts_at, rules.timezone);
+  const firstStartAbs = new Date(day.serviceTimes[0].attributes.starts_at).valueOf();
 
   const services: ServiceProfiles['services'] = day.serviceTimes.map((planTime, index) => ({
     id: generateId(),
-    name: rules.serviceNames[index] ?? planTime.attributes.name ?? `Service ${index + 1}`,
-    offset: new Date(planTime.attributes.starts_at).valueOf() - masterStartAbs,
+    name: serviceName(planTime, index, rules),
+    // nothing is shifted by this any more; it records the gap the plan states
+    offset: new Date(planTime.attributes.starts_at).valueOf() - firstStartAbs,
   }));
-
-  if (services.length === 1) {
-    warnings.push('Only one service time on this day, so no mirrored service was configured.');
-  }
-
-  /* --- filter items -------------------------------------------------------- */
 
   const exclusions = buildExclusionLookup(itemTimes);
   const ordered = [...items].sort((a, b) => (a.attributes.sequence ?? 0) - (b.attributes.sequence ?? 0));
 
-  // items PCO excludes from the master belong to another service; keeping them
-  // would put them in the master AND have the mirror duplicate them
-  const droppedForMaster: string[] = [];
-  const kept = ordered.filter((item) => {
-    if (rules.respectMasterExclusions && exclusions.isExcludedFrom(item.id, masterTime.id)) {
-      droppedForMaster.push(item.attributes.title ?? item.id);
-      return false;
-    }
-    return true;
-  });
-
-  if (droppedForMaster.length > 0) {
-    warnings.push(
-      `Excluded from the ${services[0].name} service in Planning Center, so left out of the master: ` +
-        `${droppedForMaster.map((title) => `"${title}"`).join(', ')}. The mirror regenerates the other service.`,
-    );
-  }
-
-  /* --- items -> entries-to-be ----------------------------------------------
-   * Not one entry per item. A section can be folded into a single event, an item
-   * can hand its length to the one above it, and a heading can be dropped. All of
-   * that is resolved here, while the run sheet's own structure is still visible,
-   * so that laying out the times is only ever "take each length in turn".
+  /* --- one service, laid out against its own plan time ----------------------
+   * Everything from here to the end of the section happens once per service.
+   * The run sheet is shared, but when a service starts and what it leaves out
+   * are not, so each one is laid out against its own plan time rather than
+   * copied forward from the first.
    *
-   * An item is claimed by the first of these that matches it: a section fold, a
-   * merge into the entry above, then the ignore list.
+   * Only the first service carries the morning above it: the production run and
+   * the items up to the PRE boundary happen once, whatever follows them.
    */
 
-  type BuildUnit = {
-    title: string;
-    note: string;
-    duration: number;
-    effect: PcoRuleEffect;
-    /** a divider rather than a timed entry */
-    isBlock: boolean;
-    /** every item this accounts for, which is what scopes the divergence report */
-    itemIds: string[];
-    /**
-     * Generated from the entry above rather than from a row of its own: a part an
-     * item lists as included, or the entry a follow-on rule adds after it. Where the
-     * one it came from goes, it goes -- which is what keeps the PRE boundary from
-     * landing between them.
+  type ServiceLayout = { preSection: Positioned[]; serviceSection: Positioned[]; notes: string[] };
+
+  const layOutService = (serviceTime: PcoPlanTime, label: string, isFirst: boolean): ServiceLayout => {
+    /** what this service alone has to say; the plan says most of it N times over */
+    const notes: string[] = [];
+    const serviceStartOfDay = localTimeOfDayMs(serviceTime.attributes.starts_at, rules.timezone);
+
+    /* --- filter items ------------------------------------------------------ */
+
+    // an item PCO excludes from this service is not in this service; plans lean
+    // on this, a single "Doors Open" often being two items, one per service
+    const dropped: string[] = [];
+    const kept = ordered.filter((item) => {
+      if (rules.respectMasterExclusions && exclusions.isExcludedFrom(item.id, serviceTime.id)) {
+        dropped.push(item.attributes.title ?? item.id);
+        return false;
+      }
+      return true;
+    });
+
+    if (dropped.length > 0) {
+      notes.push(
+        `Excluded from ${label} in Planning Center, so left out of it: ` +
+          `${dropped.map((title) => `"${title}"`).join(', ')}.`,
+      );
+    }
+
+    /* --- items -> entries-to-be ----------------------------------------------
+     * Not one entry per item. A section can be folded into a single event, an item
+     * can hand its length to the one above it, and a heading can be dropped. All of
+     * that is resolved here, while the run sheet's own structure is still visible,
+     * so that laying out the times is only ever "take each length in turn".
+     *
+     * An item is claimed by the first of these that matches it: a section fold, a
+     * merge into the entry above, then the ignore list.
      */
-    attached?: boolean;
-  };
 
-  const durationOf = (item: PcoItem): number => Math.max(0, (item.attributes.length ?? 0) * 1000);
-  const titleOf = (item: PcoItem): string => {
-    const stripped = stripTitle(item.attributes.title ?? '', rules.titleStrip);
-    return respellWords(rules.normaliseTitleCase ? toLeadingCapitals(stripped) : stripped, rules.titleWords);
-  };
-  const matchesAny = (matches: PcoRuleMatch[], item: PcoItem): boolean =>
-    matches.some((match) => matchesRule(match, itemCandidate(item)));
-
-  const zeroLength: string[] = [];
-  const strandedMerges: string[] = [];
-  /** items the plan makes shorter than the length a follow-on rule holds them to */
-  const shortHolds: string[] = [];
-  /** items folded into the entry above them, which the divergence report leaves alone */
-  const mergedItemIds = new Set<string>();
-  /** generated entry id -> the PCO items behind it */
-  const entryToItems = new Map<string, string[]>();
-
-  const toUnits = (sectionItems: PcoItem[]): BuildUnit[] => {
-    const units: BuildUnit[] = [];
-    const folds = planSectionFolds(sectionItems, rules);
-
-    for (let index = 0; index < sectionItems.length; index++) {
-      const item = sectionItems[index];
-
-      const fold = folds.opens.get(item.id);
-      if (fold) {
-        units.push({
-          title: fold.title,
-          // the set list is the entire content of the fold, and folding it away
-          // silently is the one thing the person calling the show cannot undo
-          note:
-            fold.rule.listContents === false
-              ? ''
-              : fold.members
-                  .filter((member) => member.attributes.item_type !== 'header')
-                  .map(titleOf)
-                  .filter(Boolean)
-                  .join('\n'),
-          duration: fold.members.reduce((total, member) => total + durationOf(member), 0),
-          effect: { ...resolveEffect(item, rules).effect, ...fold.rule.effect },
-          isBlock: false,
-          itemIds: fold.members.map((member) => member.id),
-        });
-        continue;
-      }
-
-      // swallowed by a fold above, so it never takes a row of its own
-      if (folds.swallowed.has(item.id)) {
-        continue;
-      }
-
+    type BuildUnit = {
+      title: string;
+      note: string;
+      duration: number;
+      effect: PcoRuleEffect;
+      /** a divider rather than a timed entry */
+      isBlock: boolean;
       /**
-       * Resolved before the merge and ignore lists are consulted, because a choice
-       * made on the import page's row beats them: nothing on a run sheet should be
-       * out of reach of its own row.
+       * Generated from the entry above rather than from a row of its own: a part an
+       * item lists as included, or the entry a follow-on rule adds after it. Where the
+       * one it came from goes, it goes -- which is what keeps the PRE boundary from
+       * landing between them.
        */
-      const effect = resolveEffect(item, rules).effect;
-      const chosen = effect.importAs !== undefined;
+      attached?: boolean;
+    };
 
-      if (!chosen && matchesAny(rules.mergeIntoPrevious, item)) {
-        const previous = units.at(-1);
-        if (previous && !previous.isBlock) {
-          previous.duration += durationOf(item);
-          previous.itemIds.push(item.id);
-          mergedItemIds.add(item.id);
+    /**
+     * What this service makes the item. PCO keeps a length and a length offset per
+     * service alongside the item's own, which is how a segment runs longer in the
+     * 11am than in the 9am without the run sheet saying so twice.
+     */
+    const durationOf = (item: PcoItem): number => {
+      const own = exclusions.lengthOverride(item.id, serviceTime.id) ?? item.attributes.length ?? 0;
+      return Math.max(0, (own + exclusions.lengthOffset(item.id, serviceTime.id)) * 1000);
+    };
+    const titleOf = (item: PcoItem): string => {
+      const stripped = stripTitle(item.attributes.title ?? '', rules.titleStrip);
+      return respellWords(rules.normaliseTitleCase ? toLeadingCapitals(stripped) : stripped, rules.titleWords);
+    };
+    const matchesAny = (matches: PcoRuleMatch[], item: PcoItem): boolean =>
+      matches.some((match) => matchesRule(match, itemCandidate(item)));
+
+    const zeroLength: string[] = [];
+    const strandedMerges: string[] = [];
+    /** items the plan makes shorter than the length a follow-on rule holds them to */
+    const shortHolds: string[] = [];
+
+    const toUnits = (sectionItems: PcoItem[]): BuildUnit[] => {
+      const units: BuildUnit[] = [];
+      const folds = planSectionFolds(sectionItems, rules);
+
+      for (let index = 0; index < sectionItems.length; index++) {
+        const item = sectionItems[index];
+
+        const fold = folds.opens.get(item.id);
+        if (fold) {
+          units.push({
+            title: fold.title,
+            // the set list is the entire content of the fold, and folding it away
+            // silently is the one thing the person calling the show cannot undo
+            note:
+              fold.rule.listContents === false
+                ? ''
+                : fold.members
+                    .filter((member) => member.attributes.item_type !== 'header')
+                    .map(titleOf)
+                    .filter(Boolean)
+                    .join('\n'),
+            duration: fold.members.reduce((total, member) => total + durationOf(member), 0),
+            effect: { ...resolveEffect(item, rules).effect, ...fold.rule.effect },
+            isBlock: false,
+          });
           continue;
         }
-        // nothing above it to give the time to, so it keeps a row of its own
-        strandedMerges.push(titleOf(item) || 'untitled');
-      } else if (!chosen && matchesAny(rules.ignoreItems, item)) {
-        continue;
-      }
 
-      const isHeader = item.attributes.item_type === 'header';
-      const servicePosition = item.attributes.service_position;
+        // swallowed by a fold above, so it never takes a row of its own
+        if (folds.swallowed.has(item.id)) {
+          continue;
+        }
 
-      if (effect.importAs === 'omit') {
-        continue;
-      }
-      if (!effect.importAs && isHeader && rules.headersBecome === 'nothing') {
-        continue;
-      }
+        /**
+         * Resolved before the merge and ignore lists are consulted, because a choice
+         * made on the import page's row beats them: nothing on a run sheet should be
+         * out of reach of its own row.
+         */
+        const effect = resolveEffect(item, rules).effect;
+        const chosen = effect.importAs !== undefined;
 
-      /**
-       * An item listing what it includes becomes one entry per thing. The first
-       * keeps the whole length; the rest are placeholders at nothing, for whoever is
-       * calling the show to give a time to on the day or delete when the week does
-       * not need them.
-       */
-      const split = splitIncludedParts(titleOf(item), rules.splitIncluded);
-      const isBlockUnit = effect.importAs ? effect.importAs === 'block' : isHeader && rules.headersBecome === 'block';
+        if (!chosen && matchesAny(rules.mergeIntoPrevious, item)) {
+          const previous = units.at(-1);
+          if (previous && !previous.isBlock) {
+            previous.duration += durationOf(item);
+            continue;
+          }
+          // nothing above it to give the time to, so it keeps a row of its own
+          strandedMerges.push(titleOf(item) || 'untitled');
+        } else if (!chosen && matchesAny(rules.ignoreItems, item)) {
+          continue;
+        }
 
-      /**
-       * An item held to a length the sheet does not give it hands what is left to the
-       * entry that follows it, so the run's total is unchanged and nothing after it
-       * moves. A block takes no follow-on: there would be no time to hand over.
-       */
-      const follow = isBlockUnit ? null : followOnFor(itemCandidate(item), rules);
-      const full = durationOf(item);
-      const held = follow?.hold ?? full;
-      if (follow?.hold !== undefined && full < follow.hold) {
-        shortHolds.push(titleOf(item) || 'untitled');
-      }
+        const isHeader = item.attributes.item_type === 'header';
+        const servicePosition = item.attributes.service_position;
 
-      units.push({
-        title: split.title,
-        note: item.attributes.description ?? '',
-        duration: held,
-        effect,
-        isBlock: isBlockUnit,
-        itemIds: [item.id],
-      });
+        if (effect.importAs === 'omit') {
+          continue;
+        }
+        if (!effect.importAs && isHeader && rules.headersBecome === 'nothing') {
+          continue;
+        }
 
-      for (const part of split.parts) {
+        /**
+         * An item listing what it includes becomes one entry per thing. The first
+         * keeps the whole length; the rest are placeholders at nothing, for whoever is
+         * calling the show to give a time to on the day or delete when the week does
+         * not need them.
+         */
+        const split = splitIncludedParts(titleOf(item), rules.splitIncluded);
+        const isBlockUnit = effect.importAs ? effect.importAs === 'block' : isHeader && rules.headersBecome === 'block';
+
+        /**
+         * An item held to a length the sheet does not give it hands what is left to the
+         * entry that follows it, so the run's total is unchanged and nothing after it
+         * moves. A block takes no follow-on: there would be no time to hand over.
+         */
+        const follow = isBlockUnit ? null : followOnFor(itemCandidate(item), rules);
+        const full = durationOf(item);
+        const held = follow?.hold ?? full;
+        if (follow?.hold !== undefined && full < follow.hold) {
+          shortHolds.push(titleOf(item) || 'untitled');
+        }
+
         units.push({
-          title: part,
-          note: '',
-          duration: 0,
-          // resolved by title like any entry, so a rule can reach "Altar Call"
-          effect: resolveEffectFor({ title: part, itemType: 'item', servicePosition }, rules).effect,
-          isBlock: false,
-          // no item of its own: the divergence report describes the row it came from
-          itemIds: [],
-          attached: true,
+          title: split.title,
+          note: item.attributes.description ?? '',
+          duration: held,
+          effect,
+          isBlock: isBlockUnit,
         });
-      }
 
-      if (follow) {
-        const followEffect = {
-          ...resolveEffectFor({ title: follow.title, itemType: 'item', servicePosition }, rules).effect,
-          ...follow.effect,
-        };
-        if (followEffect.importAs !== 'omit') {
+        for (const part of split.parts) {
           units.push({
-            title: follow.title,
+            title: part,
             note: '',
-            duration: Math.max(0, full - held),
-            effect: followEffect,
+            duration: 0,
+            // resolved by title like any entry, so a rule can reach "Altar Call"
+            effect: resolveEffectFor({ title: part, itemType: 'item', servicePosition }, rules).effect,
             isBlock: false,
-            itemIds: [],
+            // no item of its own: the divergence report describes the row it came from
             attached: true,
           });
         }
-      }
-    }
 
-    return units;
-  };
-
-  /* --- times ---------------------------------------------------------------
-   * Planning Center places items by service_position, not by one running total:
-   *   'pre'    back-times as a contiguous run ENDING at the service start
-   *   'during' accumulates forward FROM the service start
-   *   'post'   continues after the last `during` item
-   * Sequence order already groups them this way, so laying each group out and
-   * concatenating preserves the run sheet's order.
-   */
-
-  type Positioned = { sortKey: number; entry: OntimeRundownEntry };
-
-  /** entries generated from the one above them, which travel with it */
-  const attachedEntryIds = new Set<string>();
-
-  const layOutUnits = (units: BuildUnit[], start: number): { entries: Positioned[]; end: number } => {
-    const entries: Positioned[] = [];
-    let cursor = start;
-
-    for (const unit of units) {
-      if (unit.isBlock) {
-        // a divider, not a timed entry -- but its length still shifts what follows
-        const block: OntimeBlock = { type: SupportedEvent.Block, id: generateId(), title: unit.title };
-        entryToItems.set(block.id, unit.itemIds);
-        entries.push({ sortKey: cursor, entry: block });
-        cursor += unit.duration;
-        continue;
+        if (follow) {
+          const followEffect = {
+            ...resolveEffectFor({ title: follow.title, itemType: 'item', servicePosition }, rules).effect,
+            ...follow.effect,
+          };
+          if (followEffect.importAs !== 'omit') {
+            units.push({
+              title: follow.title,
+              note: '',
+              duration: Math.max(0, full - held),
+              effect: followEffect,
+              isBlock: false,
+              attached: true,
+            });
+          }
+        }
       }
 
-      // an attached entry is zero because we made it zero; only the plan's own
-      // lengthless rows are worth reporting
-      if (unit.duration === 0 && !unit.attached) {
-        zeroLength.push(unit.title || 'untitled');
-      }
-      const event = makeEvent({
-        title: unit.title,
-        note: unit.note,
-        timeStart: cursor,
-        duration: unit.duration,
-        effect: unit.effect,
-      });
-      entryToItems.set(event.id, unit.itemIds);
-      if (unit.attached) {
-        attachedEntryIds.add(event.id);
-      }
-      entries.push({ sortKey: cursor, entry: event });
-      cursor += unit.duration;
-    }
-
-    return { entries, end: cursor };
-  };
-
-  /* --- the production run, read off the plan -------------------------------
-   * The morning above the run sheet is in the plan twice removed: as `rehearsal`
-   * times carrying their own names and clock times, and as headers that state a
-   * time in their title and nowhere else.
-   *
-   * The headers have to be taken out of the item pipeline as well as read here.
-   * They sit in `during`, so left where they are they would lay out forward from
-   * the service start and land at 9:00 announcing a briefing that happened at 8:05.
-   */
-
-  const derivedSteps: DerivedStep[] = rules.deriveRehearsalTimes
-    ? rehearsalSteps(day.rehearsalTimes, rules.timezone)
-    : [];
-
-  const timedHeaderIds = new Set<string>();
-  if (rules.deriveTimedHeaders) {
-    for (const item of kept) {
-      // a header carrying length would shift the service if it were pulled out of
-      // the run, so only the lengthless ones -- which is all of them in practice
-      if (item.attributes.item_type !== 'header' || item.attributes.length) {
-        continue;
-      }
-      const stated = parseTitleTime(item.attributes.title ?? '');
-      if (stated === null || stated >= masterStartOfDay) {
-        continue;
-      }
-      timedHeaderIds.add(item.id);
-      // the time was the title's only reason for carrying it; the entry sits there now
-      /**
-       * Cased again after the time comes off. "BROADCAST BRIEF 8:10am" is not an
-       * all-caps title while it still carries a lower case meridiem, so the first
-       * pass leaves it alone and only this one sees it for what it is.
-       */
-      const withoutTime = titleWithoutTime(titleOf(item));
-      const title = respellWords(
-        rules.normaliseTitleCase ? toLeadingCapitals(withoutTime) : withoutTime,
-        rules.titleWords,
-      );
-      derivedSteps.push({ id: item.id, title, note: '', start: stated, end: null });
-    }
-  }
-
-  derivedSteps.sort((a, b) => a.start - b.start);
-
-  const unitsInPosition = (position: PcoItem['attributes']['service_position']): BuildUnit[] =>
-    toUnits(kept.filter((item) => item.attributes.service_position === position && !timedHeaderIds.has(item.id)));
-
-  const preUnits = unitsInPosition('pre');
-  const duringUnits = unitsInPosition('during');
-  const postUnits = unitsInPosition('post');
-
-  if (preUnits.length + duringUnits.length + postUnits.length === 0) {
-    warnings.push('No items survived the filters; the rundown will only contain inferred entries.');
-  }
-
-  // where the pre-service run begins
-  const preTotal = preUnits.reduce((total, unit) => total + unit.duration, 0);
-  /**
-   * A rehearsal time that has become an entry of its own cannot also be what the
-   * run sheet hangs off: anchoring doors to the 06:15 sync would drag the morning
-   * on top of the production run it sits after.
-   */
-  const preAnchorTime = day.otherTimes.find(
-    (time) => !(rules.deriveRehearsalTimes && time.attributes.time_type === 'rehearsal'),
-  );
-  let preStartOfDay: number;
-
-  if (rules.preAnchor === 'plan-time' && preAnchorTime) {
-    preStartOfDay = localTimeOfDayMs(preAnchorTime.attributes.starts_at, rules.timezone);
-  } else {
-    preStartOfDay = masterStartOfDay - preTotal;
-  }
-
-  const pre = layOutUnits(preUnits, preStartOfDay);
-  const during = layOutUnits(duringUnits, masterStartOfDay);
-  const post = layOutUnits(postUnits, during.end);
-  const serviceEndOfDay = post.end;
-
-  if (rules.preAnchor === 'plan-time' && preUnits.length > 0 && pre.end !== masterStartOfDay) {
-    // back-timing makes this true by construction; anchoring to a plan time does not
-    warnings.push('The pre-service items do not add up to the service start; check the lengths in Planning Center.');
-  }
-  if (strandedMerges.length > 0) {
-    warnings.push(
-      `Nothing above them to merge into, so imported on their own: ` +
-        `${strandedMerges.map((title) => `"${title}"`).join(', ')}.`,
-    );
-  }
-  if (zeroLength.length > 0) {
-    warnings.push(`No length in Planning Center, imported as 0:00: ${zeroLength.map((t) => `"${t}"`).join(', ')}.`);
-  }
-  if (shortHolds.length > 0) {
-    // holding an item to more than the plan gives it lengthens the run, and a
-    // back-timed pre-service run lengthens at its start
-    warnings.push(
-      `Shorter in Planning Center than the length they are held to, so the run starts earlier: ` +
-        `${shortHolds.map((title) => `"${title}"`).join(', ')}.`,
-    );
-  }
-
-  /* --- split PRE from the master section ----------------------------------- */
-
-  const allPositioned = [...pre.entries, ...during.entries, ...post.entries];
-
-  // PRE runs from the top of the plan up to and including the boundary entry
-  const boundaryMatcher = compileMatcher(rules.preBoundaryTitleMatch);
-  let preEndIndex = -1;
-  if (boundaryMatcher) {
-    for (let i = allPositioned.length - 1; i >= 0; i--) {
-      const entry = allPositioned[i].entry;
-      const title = 'title' in entry ? entry.title : '';
-      if (boundaryMatcher.test(title)) {
-        preEndIndex = i;
-        break;
-      }
-    }
-  }
-  /**
-   * An entry generated from the boundary item goes where the boundary item goes: a
-   * part it lists as included, or the entry a follow-on rule adds after it.
-   *
-   * The shipped pair get there anyway, since "End Of Prayer Meeting" matches
-   * /prayer meeting/i and the search takes the last match. This is what stops that
-   * being load-bearing: rename the follow-on and it still belongs to PRE, rather
-   * than crossing the boundary and having the mirror generate a second one at 10:20.
-   */
-  while (preEndIndex !== -1 && attachedEntryIds.has(allPositioned[preEndIndex + 1]?.entry.id ?? '')) {
-    preEndIndex += 1;
-  }
-
-  if (preEndIndex === -1 && rules.preBoundaryTitleMatch) {
-    warnings.push(
-      `No item matched the PRE boundary /${rules.preBoundaryTitleMatch}/i, so every item was treated as part of the service section.`,
-    );
-  }
-
-  const preSection = allPositioned.slice(0, preEndIndex + 1);
-  const serviceSection = allPositioned.slice(preEndIndex + 1);
-
-  /* --- the production run becomes entries ----------------------------------
-   * Each step runs until the plan says it ends, and a step the plan only gave a
-   * start to runs until whatever happens next -- the last of them handing over to
-   * the run sheet's own first item. So the briefing is five minutes because the
-   * broadcast brief follows it, and the broadcast brief is ten because the prayer
-   * meeting back-times to 8:20.
-   */
-
-  const derivedEntries: Positioned[] = [];
-  const runHandsOverAt = preSection.length > 0 ? preSection[0].sortKey : preStartOfDay;
-
-  for (let index = 0; index < derivedSteps.length; index++) {
-    const step = derivedSteps[index];
-    /**
-     * The end is taken before anything is dropped, so leaving a step out removes a
-     * row and leaves a gap rather than stretching the one above it over the hole.
-     */
-    const nextStart = derivedSteps[index + 1]?.start ?? runHandsOverAt;
-    const end = step.end ?? nextStart;
-    const duration = Math.max(0, end - step.start);
-
-    // a production step takes the same per-row choices as a run sheet item
-    const effect = resolveDerivedEffect(step.title, rules);
-    if (effect.importAs === 'omit') {
-      continue;
-    }
-    if (effect.importAs === 'block') {
-      derivedEntries.push({
-        sortKey: step.start,
-        entry: { type: SupportedEvent.Block, id: generateId(), title: step.title },
-      });
-      continue;
-    }
-
-    if (duration === 0) {
-      warnings.push(`Nothing follows "${step.title}" in the plan, so it was imported as 0:00.`);
-    }
-
-    derivedEntries.push({
-      sortKey: step.start,
-      entry: makeEvent({ title: step.title, note: step.note, timeStart: step.start, duration, effect }),
-    });
-  }
-
-  /**
-   * The lead-in is the one entry of the morning still stated rather than read:
-   * powering the building on is not something Planning Center records. It ends
-   * where the first derived step starts, so it moves when the plan moves.
-   */
-  if (rules.leadIn && derivedSteps.length > 0) {
-    const start = derivedSteps[0].start - rules.leadIn.duration;
-    const effect = { ...resolveDerivedEffect(rules.leadIn.title, rules), ...rules.leadIn.effect };
-
-    if (effect.importAs !== 'omit') {
-      derivedEntries.unshift({
-        sortKey: start,
-        entry: makeEvent({
-          title: rules.leadIn.title,
-          note: '',
-          timeStart: start,
-          duration: rules.leadIn.duration,
-          effect,
-        }),
-      });
-    }
-  }
-
-  if (rules.deriveRehearsalTimes && day.rehearsalTimes.length === 0) {
-    warnings.push(
-      'This plan has no rehearsal times on the chosen day, so the rundown starts at the run sheet rather than at the production run.',
-    );
-  }
-
-  // already in clock order, and every one of them sits ahead of the run sheet
-  preSection.unshift(...derivedEntries);
-
-  /* --- inferred entries ---------------------------------------------------- */
-
-  const anchors: Record<PcoInferredEntry['anchor'], number> = {
-    'pre-start': preStartOfDay,
-    'service-start': masterStartOfDay,
-    'service-end': serviceEndOfDay,
-  };
-
-  for (const inferred of rules.inferredEntries) {
-    const anchor = anchors[inferred.anchor];
-    if (anchor === undefined) {
-      warnings.push(`Inferred entry "${inferred.name}" has an unknown anchor "${inferred.anchor}" and was skipped.`);
-      continue;
-    }
-    const timeStart = anchor + inferred.offset;
-    const positioned: Positioned = {
-      sortKey: timeStart,
-      entry: makeEvent({
-        title: inferred.title,
-        note: '',
-        timeStart,
-        duration: inferred.duration,
-        effect: { ...baseEffect(rules), ...inferred.effect },
-      }),
+      return units;
     };
 
-    const target = inferred.section === 'pre' ? preSection : serviceSection;
-    // keep each section in clock order; ties land after what is already there
-    const at = target.findIndex((existing) => existing.sortKey > positioned.sortKey);
-    if (at === -1) {
-      target.push(positioned);
-    } else {
-      target.splice(at, 0, positioned);
-    }
-  }
+    /* --- times ---------------------------------------------------------------
+     * Planning Center places items by service_position, not by one running total:
+     *   'pre'    back-times as a contiguous run ENDING at the service start
+     *   'during' accumulates forward FROM the service start
+     *   'post'   continues after the last `during` item
+     * Sequence order already groups them this way, so laying each group out and
+     * concatenating preserves the run sheet's order.
+     */
 
-  /* --- what an overrun does to the rest of a section ------------------------
-   * The message is a fixed-duration countdown, so it can overrun. Anything after
-   * it counting down to a wall clock time would absorb that overrun and shrink --
-   * a two minute announcement quietly becoming thirty seconds. So once a section
-   * holds something that can move what follows, what follows keeps its own length
-   * and moves instead.
-   *
-   * Per section: PRE is its own run, and the mirror clones the master, so a
-   * section always starts where the run sheet says it starts.
-   */
+    /** entries generated from the one above them, which travel with it */
+    const attachedEntryIds = new Set<string>();
 
-  if (rules.fixedDurationCarriesForward) {
-    for (const section of [preSection, serviceSection]) {
-      let holding = false;
-      for (const { entry } of section) {
-        if (!isOntimeEvent(entry)) {
+    const layOutUnits = (units: BuildUnit[], start: number): { entries: Positioned[]; end: number } => {
+      const entries: Positioned[] = [];
+      let cursor = start;
+
+      for (const unit of units) {
+        if (unit.isBlock) {
+          // a divider, not a timed entry -- but its length still shifts what follows
+          const block: OntimeBlock = { type: SupportedEvent.Block, id: generateId(), title: unit.title };
+          entries.push({ sortKey: cursor, entry: block });
+          cursor += unit.duration;
           continue;
         }
-        if (holding) {
-          entry.timerType = TimerType.CountDown;
-          entry.countToEnd = false;
-          entry.timeStrategy = TimeStrategy.LockDuration;
-        } else if (entry.countToEnd === false) {
-          holding = true;
+
+        // an attached entry is zero because we made it zero; only the plan's own
+        // lengthless rows are worth reporting
+        if (unit.duration === 0 && !unit.attached) {
+          zeroLength.push(unit.title || 'untitled');
+        }
+        const event = makeEvent({
+          title: unit.title,
+          note: unit.note,
+          timeStart: cursor,
+          duration: unit.duration,
+          effect: unit.effect,
+        });
+        if (unit.attached) {
+          attachedEntryIds.add(event.id);
+        }
+        entries.push({ sortKey: cursor, entry: event });
+        cursor += unit.duration;
+      }
+
+      return { entries, end: cursor };
+    };
+
+    /* --- the production run, read off the plan -------------------------------
+     * The morning above the run sheet is in the plan twice removed: as `rehearsal`
+     * times carrying their own names and clock times, and as headers that state a
+     * time in their title and nowhere else.
+     *
+     * The headers have to be taken out of the item pipeline as well as read here.
+     * They sit in `during`, so left where they are they would lay out forward from
+     * the service start and land at 9:00 announcing a briefing that happened at 8:05.
+     */
+
+    const derivedSteps: DerivedStep[] = rules.deriveRehearsalTimes
+      ? rehearsalSteps(day.rehearsalTimes, rules.timezone)
+      : [];
+
+    const timedHeaderIds = new Set<string>();
+    if (rules.deriveTimedHeaders) {
+      for (const item of kept) {
+        // a header carrying length would shift the service if it were pulled out of
+        // the run, so only the lengthless ones -- which is all of them in practice
+        if (item.attributes.item_type !== 'header' || item.attributes.length) {
+          continue;
+        }
+        const stated = parseTitleTime(item.attributes.title ?? '');
+        if (stated === null || stated >= serviceStartOfDay) {
+          continue;
+        }
+        timedHeaderIds.add(item.id);
+        // the time was the title's only reason for carrying it; the entry sits there now
+        /**
+         * Cased again after the time comes off. "BROADCAST BRIEF 8:10am" is not an
+         * all-caps title while it still carries a lower case meridiem, so the first
+         * pass leaves it alone and only this one sees it for what it is.
+         */
+        const withoutTime = titleWithoutTime(titleOf(item));
+        const title = respellWords(
+          rules.normaliseTitleCase ? toLeadingCapitals(withoutTime) : withoutTime,
+          rules.titleWords,
+        );
+        derivedSteps.push({ id: item.id, title, note: '', start: stated, end: null });
+      }
+    }
+
+    derivedSteps.sort((a, b) => a.start - b.start);
+
+    const unitsInPosition = (position: PcoItem['attributes']['service_position']): BuildUnit[] =>
+      toUnits(kept.filter((item) => item.attributes.service_position === position && !timedHeaderIds.has(item.id)));
+
+    const preUnits = unitsInPosition('pre');
+    const duringUnits = unitsInPosition('during');
+    const postUnits = unitsInPosition('post');
+
+    if (preUnits.length + duringUnits.length + postUnits.length === 0) {
+      notes.push('No items survived the filters; the rundown will only contain inferred entries.');
+    }
+
+    // where the pre-service run begins
+    const preTotal = preUnits.reduce((total, unit) => total + unit.duration, 0);
+    /**
+     * A rehearsal time that has become an entry of its own cannot also be what the
+     * run sheet hangs off: anchoring doors to the 06:15 sync would drag the morning
+     * on top of the production run it sits after.
+     */
+    const preAnchorTime = day.otherTimes.find(
+      (time) => !(rules.deriveRehearsalTimes && time.attributes.time_type === 'rehearsal'),
+    );
+    let preStartOfDay: number;
+
+    if (rules.preAnchor === 'plan-time' && preAnchorTime) {
+      preStartOfDay = localTimeOfDayMs(preAnchorTime.attributes.starts_at, rules.timezone);
+    } else {
+      preStartOfDay = serviceStartOfDay - preTotal;
+    }
+
+    const pre = layOutUnits(preUnits, preStartOfDay);
+    const during = layOutUnits(duringUnits, serviceStartOfDay);
+    const post = layOutUnits(postUnits, during.end);
+    const serviceEndOfDay = post.end;
+
+    if (rules.preAnchor === 'plan-time' && preUnits.length > 0 && pre.end !== serviceStartOfDay) {
+      // back-timing makes this true by construction; anchoring to a plan time does not
+      notes.push('The pre-service items do not add up to the service start; check the lengths in Planning Center.');
+    }
+    if (strandedMerges.length > 0) {
+      notes.push(
+        `Nothing above them to merge into, so imported on their own: ` +
+          `${strandedMerges.map((title) => `"${title}"`).join(', ')}.`,
+      );
+    }
+    if (zeroLength.length > 0) {
+      notes.push(`No length in Planning Center, imported as 0:00: ${zeroLength.map((t) => `"${t}"`).join(', ')}.`);
+    }
+    if (shortHolds.length > 0) {
+      // holding an item to more than the plan gives it lengthens the run, and a
+      // back-timed pre-service run lengthens at its start
+      notes.push(
+        `Shorter in Planning Center than the length they are held to, so the run starts earlier: ` +
+          `${shortHolds.map((title) => `"${title}"`).join(', ')}.`,
+      );
+    }
+
+    /* --- split PRE from the master section ----------------------------------- */
+
+    const allPositioned = [...pre.entries, ...during.entries, ...post.entries];
+
+    // PRE runs from the top of the plan up to and including the boundary entry
+    const boundaryMatcher = compileMatcher(rules.preBoundaryTitleMatch);
+    let preEndIndex = -1;
+    if (boundaryMatcher) {
+      for (let i = allPositioned.length - 1; i >= 0; i--) {
+        const entry = allPositioned[i].entry;
+        const title = 'title' in entry ? entry.title : '';
+        if (boundaryMatcher.test(title)) {
+          preEndIndex = i;
+          break;
         }
       }
     }
-  }
+    /**
+     * An entry generated from the boundary item goes where the boundary item goes: a
+     * part it lists as included, or the entry a follow-on rule adds after it.
+     *
+     * The shipped pair get there anyway, since "End Of Prayer Meeting" matches
+     * /prayer meeting/i and the search takes the last match. This is what stops that
+     * being load-bearing: rename the follow-on and it still belongs to PRE, rather
+     * than crossing the boundary and being run again at the start of every service.
+     */
+    while (preEndIndex !== -1 && attachedEntryIds.has(allPositioned[preEndIndex + 1]?.entry.id ?? '')) {
+      preEndIndex += 1;
+    }
+
+    // only the first service has a morning above it to be split off from
+    if (isFirst && preEndIndex === -1 && rules.preBoundaryTitleMatch) {
+      notes.push(
+        `No item matched the PRE boundary /${rules.preBoundaryTitleMatch}/i, so every item was treated as part of the service section.`,
+      );
+    }
+
+    const preSection = allPositioned.slice(0, preEndIndex + 1);
+    const serviceSection = allPositioned.slice(preEndIndex + 1);
+
+    /* --- the production run becomes entries ----------------------------------
+     * Each step runs until the plan says it ends, and a step the plan only gave a
+     * start to runs until whatever happens next -- the last of them handing over to
+     * the run sheet's own first item. So the briefing is five minutes because the
+     * broadcast brief follows it, and the broadcast brief is ten because the prayer
+     * meeting back-times to 8:20.
+     */
+
+    const derivedEntries: Positioned[] = [];
+    const runHandsOverAt = preSection.length > 0 ? preSection[0].sortKey : preStartOfDay;
+
+    for (let index = 0; index < derivedSteps.length; index++) {
+      const step = derivedSteps[index];
+      /**
+       * The end is taken before anything is dropped, so leaving a step out removes a
+       * row and leaves a gap rather than stretching the one above it over the hole.
+       */
+      const nextStart = derivedSteps[index + 1]?.start ?? runHandsOverAt;
+      const end = step.end ?? nextStart;
+      const duration = Math.max(0, end - step.start);
+
+      // a production step takes the same per-row choices as a run sheet item
+      const effect = resolveDerivedEffect(step.title, rules);
+      if (effect.importAs === 'omit') {
+        continue;
+      }
+      if (effect.importAs === 'block') {
+        derivedEntries.push({
+          sortKey: step.start,
+          entry: { type: SupportedEvent.Block, id: generateId(), title: step.title },
+        });
+        continue;
+      }
+
+      if (duration === 0) {
+        notes.push(`Nothing follows "${step.title}" in the plan, so it was imported as 0:00.`);
+      }
+
+      derivedEntries.push({
+        sortKey: step.start,
+        entry: makeEvent({ title: step.title, note: step.note, timeStart: step.start, duration, effect }),
+      });
+    }
+
+    /**
+     * The lead-in is the one entry of the morning still stated rather than read:
+     * powering the building on is not something Planning Center records. It ends
+     * where the first derived step starts, so it moves when the plan moves.
+     */
+    if (rules.leadIn && derivedSteps.length > 0) {
+      const start = derivedSteps[0].start - rules.leadIn.duration;
+      const effect = { ...resolveDerivedEffect(rules.leadIn.title, rules), ...rules.leadIn.effect };
+
+      if (effect.importAs !== 'omit') {
+        derivedEntries.unshift({
+          sortKey: start,
+          entry: makeEvent({
+            title: rules.leadIn.title,
+            note: '',
+            timeStart: start,
+            duration: rules.leadIn.duration,
+            effect,
+          }),
+        });
+      }
+    }
+
+    if (rules.deriveRehearsalTimes && day.rehearsalTimes.length === 0) {
+      notes.push(
+        'This plan has no rehearsal times on the chosen day, so the rundown starts at the run sheet rather than at the production run.',
+      );
+    }
+
+    // already in clock order, and every one of them sits ahead of the run sheet
+    preSection.unshift(...derivedEntries);
+
+    /* --- inferred entries ---------------------------------------------------- */
+
+    const anchors: Record<PcoInferredEntry['anchor'], number> = {
+      'pre-start': preStartOfDay,
+      'service-start': serviceStartOfDay,
+      'service-end': serviceEndOfDay,
+    };
+
+    for (const inferred of rules.inferredEntries) {
+      const anchor = anchors[inferred.anchor];
+      if (anchor === undefined) {
+        notes.push(`Inferred entry "${inferred.name}" has an unknown anchor "${inferred.anchor}" and was skipped.`);
+        continue;
+      }
+      const timeStart = anchor + inferred.offset;
+      const positioned: Positioned = {
+        sortKey: timeStart,
+        entry: makeEvent({
+          title: inferred.title,
+          note: '',
+          timeStart,
+          duration: inferred.duration,
+          effect: { ...baseEffect(rules), ...inferred.effect },
+        }),
+      };
+
+      const target = inferred.section === 'pre' ? preSection : serviceSection;
+      // keep each section in clock order; ties land after what is already there
+      const at = target.findIndex((existing) => existing.sortKey > positioned.sortKey);
+      if (at === -1) {
+        target.push(positioned);
+      } else {
+        target.splice(at, 0, positioned);
+      }
+    }
+
+    /* --- what an overrun does to the rest of a section ------------------------
+     * The message is a fixed-duration countdown, so it can overrun. Anything after
+     * it counting down to a wall clock time would absorb that overrun and shrink --
+     * a two minute announcement quietly becoming thirty seconds. So once a section
+     * holds something that can move what follows, what follows keeps its own length
+     * and moves instead.
+     *
+     * Per section: PRE is its own run and so is each service, so a section always
+     * starts where the run sheet says it starts.
+     */
+
+    if (rules.fixedDurationCarriesForward) {
+      for (const section of [preSection, serviceSection]) {
+        let holding = false;
+        for (const { entry } of section) {
+          if (!isOntimeEvent(entry)) {
+            continue;
+          }
+          if (holding) {
+            entry.timerType = TimerType.CountDown;
+            entry.countToEnd = false;
+            entry.timeStrategy = TimeStrategy.LockDuration;
+          } else if (entry.countToEnd === false) {
+            holding = true;
+          }
+        }
+      }
+    }
+
+    return { preSection, serviceSection, notes };
+  };
 
   /* --- assemble ------------------------------------------------------------ */
 
-  const boundaryBlock: OntimeBlock = {
-    type: SupportedEvent.Block,
-    id: generateId(),
-    title: services[0].name,
-  };
+  const layouts = day.serviceTimes.map((planTime, index) => layOutService(planTime, services[index].name, index === 0));
 
-  const rundown: OntimeRundown = [
-    ...preSection.map(({ entry }) => entry),
-    boundaryBlock,
-    ...serviceSection.map(({ entry }) => entry),
-  ];
+  // the same run sheet read once per service says the same thing once per service
+  for (const note of layouts.flatMap((layout) => layout.notes)) {
+    if (!warnings.includes(note)) {
+      warnings.push(note);
+    }
+  }
+
+  /** the morning above the run sheet, which belongs to the day rather than to a service */
+  const preSection = layouts[0].preSection;
+  const serviceBlocks: OntimeBlock[] = [];
+  const rundown: OntimeRundown = preSection.map(({ entry }) => entry);
+  /**
+   * Where a service opens, which is where a chain of links stops.
+   *
+   * The 11am starts at eleven because the plan says so, not because of how the
+   * 9am went. Linking into it would have a service that ran five minutes long
+   * take the next one with it.
+   */
+  const unlinked = new Set<string>();
+
+  for (let index = 0; index < layouts.length; index++) {
+    const block: OntimeBlock = { type: SupportedEvent.Block, id: generateId(), title: services[index].name };
+    serviceBlocks.push(block);
+    rundown.push(block);
+
+    const section = layouts[index].serviceSection.map(({ entry }) => entry);
+
+    /**
+     * What the previous service ends on hands over to what this one opens on, so
+     * the morning runs through the gap between them rather than stopping in it.
+     */
+    const handingOver = rundown.findLast(isOntimeEvent);
+    const openingIndex = section.findIndex(isOntimeEvent);
+    if (index > 0 && handingOver && openingIndex >= 0) {
+      const opening = section[openingIndex] as OntimeEvent;
+      const gap = (opening.timeStart - handingOver.timeEnd + dayInMs) % dayInMs;
+      // a gap to carry, rather than a plan whose services overlap
+      if (gap > 0 && gap < dayInMs / 2) {
+        const handover = makeHandover(opening, handingOver, handingOver.timeEnd);
+        section.splice(openingIndex, 0, handover);
+        unlinked.add(handover.id);
+      }
+      unlinked.add(opening.id);
+    }
+
+    rundown.push(...section);
+  }
 
   // cue numbers and links are positional, so they wait until the order is final
   let cueNumber = 1;
@@ -1343,44 +1443,28 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
      * Only where the times already meet, so a link records the relationship the
      * run sheet already has rather than changing a time: the first entry of the
      * morning has nothing above it, and a gap -- which `preAnchor: 'plan-time'`
-     * can leave -- is a gap for a reason.
-     *
-     * The mirrored service's first entry ends up unlinked without anything here:
-     * its link points outside the mirrored section, and `regenerateInstances`
-     * drops those rather than dragging the section back to the master's end.
+     * can leave -- is a gap for a reason. Each service opens a chain of its own,
+     * so a 9am that runs five minutes long stays five minutes long in the 9am.
      */
-    entry.linkStart = previousEvent && previousEvent.timeEnd === entry.timeStart ? previousEvent.id : null;
+    const linksUp = previousEvent !== null && !unlinked.has(entry.id) && previousEvent.timeEnd === entry.timeStart;
+    entry.linkStart = linksUp ? previousEvent.id : null;
     previousEvent = entry;
   }
 
-  /* --- what the mirror cannot represent ------------------------------------ */
-
-  /**
-   * Only the master section gets mirrored, so PRE divergence is harmless.
-   *
-   * Merged items are left out as well. The plan shape that makes merging useful is
-   * the one where PCO holds a separate item per service -- the 9am doors plus the
-   * online message it carries, and an 11am doors a minute longer to match. There,
-   * reporting the online message's exclusion says the mirror is wrong when the
-   * mirror's total is exactly right, and the item it merged into is reported on its
-   * own merits anyway.
-   */
-  const mirroredItemIds = new Set(
-    serviceSection
-      .flatMap(({ entry }) => entryToItems.get(entry.id) ?? [])
-      .filter((itemId) => !mergedItemIds.has(itemId)),
-  );
-
-  warnings.push(...findDivergence(kept, itemTimes, day.serviceTimes, mirroredItemIds));
-
   const planLabel = plan.attributes.title || plan.attributes.dates || plan.id;
   warnings.unshift(
-    `Built ${preSection.length} PRE and ${serviceSection.length} service entries from plan "${planLabel}".`,
+    `Built ${preSection.length} PRE entries from plan "${planLabel}", then ` +
+      `${layouts.map((layout, index) => `${layout.serviceSection.length} for ${services[index].name}`).join(', ')}.`,
   );
 
   return {
     rundown,
-    serviceProfiles: { boundaryBlockId: boundaryBlock.id, services },
+    /**
+     * Every service is in the rundown already, so nothing is generated from the
+     * first. Were this left to mirror, `regenerateInstances` would clone the
+     * first service and append it after the ones the plan states.
+     */
+    serviceProfiles: { boundaryBlockId: serviceBlocks[0].id, services, mirrored: false },
     warnings,
     day,
     availableDays,

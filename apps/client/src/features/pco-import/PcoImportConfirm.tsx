@@ -9,7 +9,11 @@ import {
   Button,
 } from '@chakra-ui/react';
 
+import { listOf } from './pcoMorningUtils';
+
 import style from './PcoImport.module.scss';
+
+const countLabel = (count: number): string => `${count} ${count === 1 ? 'entry' : 'entries'}`;
 
 interface PcoImportConfirmProps {
   isOpen: boolean;
@@ -19,6 +23,8 @@ interface PcoImportConfirmProps {
   entryCount: number;
   /** a rehearsal day carries no service times, so the warning does not claim any */
   isRehearsal: boolean;
+  /** the services the day holds, each of which is built from its own times */
+  services: string[];
   isImporting: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -36,6 +42,7 @@ export default function PcoImportConfirm({
   planLabel,
   entryCount,
   isRehearsal,
+  services,
   isImporting,
   onCancel,
   onConfirm,
@@ -51,9 +58,12 @@ export default function PcoImportConfirm({
           </AlertDialogHeader>
           <AlertDialogBody>
             <p>
-              The rundown on this computer is deleted and rebuilt from {planLabel} — {entryCount}{' '}
-              {entryCount === 1 ? 'entry' : 'entries'}.{' '}
-              {isRehearsal ? 'The rehearsal replaces whatever is loaded.' : 'The service times go with it.'}
+              The rundown on this computer is deleted and rebuilt from {planLabel}.{' '}
+              {isRehearsal && `The rehearsal replaces whatever is loaded — ${countLabel(entryCount)}.`}
+              {!isRehearsal &&
+                (services.length > 1
+                  ? `${listOf(services)} are built, each from its own times in Planning Center.`
+                  : `The service and the morning above it — ${countLabel(entryCount)}.`)}
             </p>
             <p className={style.dialogWarning}>Nothing of the current rundown is kept, and this cannot be undone.</p>
           </AlertDialogBody>

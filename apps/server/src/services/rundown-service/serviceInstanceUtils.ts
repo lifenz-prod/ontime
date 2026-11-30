@@ -49,8 +49,10 @@ export function regenerateInstances(rundown: OntimeRundown, serviceProfiles: Ser
     }
   }
 
-  const { boundaryBlockId, services } = serviceProfiles;
-  if (!boundaryBlockId || services.length < 2) {
+  const { boundaryBlockId, services, mirrored } = serviceProfiles;
+  // a rundown that already holds every service has nothing to generate, and
+  // generating anyway would put a second copy of the first service after them
+  if (!boundaryBlockId || services.length < 2 || mirrored === false) {
     return strippedRundown;
   }
 

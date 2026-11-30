@@ -91,39 +91,62 @@ opens on its first rehearsal time.
 The prayer meeting is a 25:00 `pre` item and closes PRE — see Sectioning.
 
 **One item list serves every time in a plan.** PCO does not hold a separate run
-sheet per service. That is what makes the 9am/11am relationship a pure time
-offset, which is exactly the shape `serviceInstanceUtils.regenerateInstances`
-already expects. Where PCO _can_ express a real difference — an item excluded
-from one service, or given a different length there — the builder surfaces it as
-a warning rather than silently flattening it. See `findDivergence`.
+sheet per service. It holds the differences instead, as `ItemTime` records: an
+item `exclude`d from one service, or given a `length` of its own there. So the
+run sheet is laid out once per service, each time against that service's own
+`PlanTime` and its own exclusions. Nothing is copied forward from the 9am.
 
-Two things are deliberately left out of that report: PRE, which runs once and is
-never mirrored, and items merged into the entry above them. The plan shape that
-makes merging useful is the one where PCO holds a separate item per service — the
-9am doors plus the online message it carries, and an 11am doors a minute longer to
-match — so reporting the merged item there would call the mirror wrong when its
-total is exactly right.
+A plan shape this makes work by itself: a single _Doors Open_ is usually two
+items, one per service, each excluded from the other, and the 11am's is a minute
+longer because the 9am carries an extra online message. Each service takes the one
+PCO wrote for it.
+
+**`ItemTime.length` is 0 for "no length of my own", not for zero seconds.** Every
+`ItemTime` on these plans reads `length: 0, length_offset: 0`, including the ones
+against items that plainly are not zero-length, so `buildExclusionLookup` reads a
+zero as silence. A positive length is taken as this service's length, and
+`length_offset` is added to whichever length applies.
 
 ## Output shape
 
 ```
-[ PRE entries ... ]        run once, never duplicated
-[ boundary block "9am" ]   serviceProfiles.boundaryBlockId
-[ service entries ... ]    the master section
+[ PRE entries ... ]            the production morning, run once
+[ block "9AM SERVICE" ]        serviceProfiles.boundaryBlockId
+[ 9am entries ... ]
+[ block "11AM SERVICE" ]
+[ blank handover cue ]
+[ 11am entries ... ]
 ```
 
-Every entry is linked to the one above it, which is what makes the rundown move
-as one when something runs long. Two are not, and neither needs a rule: the first
-entry of the morning has nothing above it, and the mirrored service's first entry
-links to something outside its own section, which `regenerateInstances` drops
-rather than dragging the 11am back to the end of the 9am. Links are only written
-where the times already meet, so a link never moves an entry — a gap the plan
-leaves between two rehearsal times stays a gap.
+Every service the plan states is written here. `serviceProfiles.mirrored` comes
+back **false**, which is what stops `regenerateInstances` appending a copy of the
+first service after the ones already there. The offsets are still recorded — they
+are the gaps the plan states — but nothing is shifted by them.
 
-The 11am is **not** written by this connector. It is derived by
-`regenerateInstances` from `ServiceProfile.offset`, computed as the gap between
-the plan's first and second service times. That keeps "9am is master, 11am is
-re-derived" true for imports as well as for hand edits.
+Between one service and the next sits a blank cue covering the gap: the 9am ends
+at 10:12 and the 11am's doors open at 10:45, and the morning has to run through
+that rather than stop in it. It takes its timer setup from the cue it leads into
+and its end action from the cue handing over.
+
+Every entry is linked to the one above it, which is what makes the rundown move
+as one when something runs long. The exceptions are the first entry of the
+morning, which has nothing above it, and the head of each service after the
+first — the handover cue and the cue it leads into. The 11am starts at eleven
+because the plan says so, and linking into it would have a 9am that ran five
+minutes long take the 11am with it. Links are only written where the times already
+meet, so a link never moves an entry — a gap the plan leaves between two rehearsal
+times stays a gap.
+
+### Naming a service
+
+The configured `serviceNames` come first: PCO calls them `9:00 AM` and `11:00 AM`,
+the house calls them `9AM SERVICE` and `11AM SERVICE`, and the house wins on a
+rundown a volunteer reads. But that list is indexed by position, so on a plan that
+is not that morning the second name lands on whatever happens to be second. A
+configured name **that states a time** is therefore only taken for a service
+starting at that time. Past that, the plan's own name; past that, the clock —
+`4pm Service`. The Christmas Spectacular's performances are unnamed service times
+on days of their own, which is the case this exists for.
 
 ## Sectioning
 
@@ -133,8 +156,8 @@ matching `preBoundaryTitleMatch`. The boundary block goes immediately after it.
 The shipped value is `prayer meeting`, and the choice is load-bearing. The prayer
 meeting is the last thing that happens once; doors — the item straight after it —
 is the first thing each service does for itself. Putting the boundary between them
-is what stops the mirror generating a second prayer meeting at 10:20 while still
-letting it generate the 11am's doors.
+is what stops every service running its own prayer meeting while still giving each
+one its own doors.
 
 A blank pattern is a decision rather than a failure, so it does not warn: PRE is
 then only the derived production run, and every PCO item is part of the master. A
@@ -144,7 +167,8 @@ An entry generated from the boundary item goes with it: a part it lists as
 included, or the entry a `followOn` rule adds after it. The shipped pair would get
 there anyway — `End Of Prayer Meeting` matches `prayer meeting` and the search
 takes the last match — and this is what stops that being load-bearing, so renaming
-the follow-on cannot put it on the service side for the mirror to duplicate.
+the follow-on cannot put it on the service side, where every service would run it
+again.
 
 `preAnchor` decides where the pre-service run starts:
 
@@ -177,8 +201,8 @@ named and timed on the plan.
 The run sheet is not read. It belongs to the service, and laying it out on a
 Wednesday would invent a service that is not happening. For the same reason the
 lead-in and the inferred entries are left out -- both are anchored to a service
-start the day does not have. One service is configured, so the dual-service
-mirror generates nothing; a rehearsal happens once.
+start the day does not have. One service is configured and nothing is generated
+from it; a rehearsal happens once.
 
 A day holding only staffing call times is still an error. Those overlap each
 other and the whole morning, and are not a run.
@@ -484,9 +508,11 @@ What survives becomes an entry, and the rest of the file shapes it:
   are the same shape, and one is short for "video" while the other is said out loud.
   Nothing reads that off the letters, so `VID` is named here and everything else is
   left as the sheet writes it.
-- `respectMasterExclusions` — drop items PCO excludes from the master service, so
-  the mirror is the only thing that generates the other service.
-- `serviceNames` — the block names, chronologically.
+- `respectMasterExclusions` — honour the per-service exclusions, so each service
+  takes only the items PCO keeps in it. Off, every service takes the whole run
+  sheet, both halves of a per-service pair included.
+- `serviceNames` — the block names, chronologically. A name that states a time is
+  only used for a service starting at that time; see "Naming a service".
 
 `pco-rules.example.json` next to this file carries a full example.
 
@@ -506,8 +532,7 @@ pnpm tsx src/services/pco-service/dev/pcoProbe.ts --service-type "Central AM"
 ```
 
 The probe lists service types, upcoming plans, plan times grouped by day, and
-items, then prints the generated rundown, the service profiles, and the rundown
-after the mirror runs. Useful flags:
+items, then prints the generated rundown and the service profiles. Useful flags:
 
 - `--day 2026-08-23` — build for a specific date
 - `--plan 71234567` — a specific plan instead of the next upcoming one
@@ -531,7 +556,8 @@ builder or any calling code.
 - Choosing a day on a recall. The import page offers every day the plan touches,
   services or rehearsal, but a recall still takes the first day with a service.
 - Editing hand-written pattern rules in the panel, and reordering rules.
-- Honouring `ItemTime` divergence instead of only warning about it.
+- Watching the plan. Nothing links a rundown entry back to the PCO item it came
+  from, so there is no stable key to match on for a times-only update.
 - A length for a timed heading. The plan states when the briefing starts and not
   how long it runs -- that is decided by whatever follows it -- so the row shows a
   start and no length.

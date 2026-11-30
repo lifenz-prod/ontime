@@ -1,6 +1,6 @@
-import { useFieldArray, useForm } from 'react-hook-form';
+import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { IoAdd, IoTrash } from 'react-icons/io5';
-import { Button, IconButton, Input, Select } from '@chakra-ui/react';
+import { Button, IconButton, Input, Select, Switch } from '@chakra-ui/react';
 import { isOntimeBlock, ServiceProfiles } from 'ontime-types';
 import { generateId } from 'ontime-utils';
 
@@ -23,6 +23,7 @@ function timeStringToMs(timeStr: string): number {
 
 type ProfileForm = {
   boundaryBlockId: string;
+  mirrored: boolean;
   services: Array<{ id: string; name: string; offsetStr: string }>;
 };
 
@@ -38,6 +39,7 @@ export default function ServiceProfilesPanel() {
 
   const defaultValues: ProfileForm = {
     boundaryBlockId: data.boundaryBlockId ?? '',
+    mirrored: data.mirrored !== false,
     services: data.services.map((service) => ({
       id: service.id,
       name: service.name,
@@ -60,6 +62,7 @@ export default function ServiceProfilesPanel() {
     try {
       const profiles: ServiceProfiles = {
         boundaryBlockId: formData.boundaryBlockId || null,
+        mirrored: formData.mirrored,
         services: formData.services.map((service) => ({
           id: service.id,
           name: service.name,
@@ -105,15 +108,29 @@ export default function ServiceProfilesPanel() {
 
       <Panel.Section as='form' id='service-profiles-form' onSubmit={handleSubmit(onSubmit)}>
         <Panel.Description>
-          Configure dual-service mode. The boundary block marks where the master service section begins: entries before
-          it are rehearsal and run once. The first service is the authored master; each additional service is generated
-          after it as a copy of the master, time-shifted by its offset. The iPad and mobile editors show one tab per
-          service (plus PRE for the rehearsal).
+          Configure dual-service mode. The boundary block marks where the service sections begin: entries before it are
+          rehearsal and run once. The iPad and mobile editors split the rundown there, into PRE and SERVICE.
         </Panel.Description>
 
         <Panel.ListGroup>
           <Panel.ListItem>
-            <Panel.Field title='Service boundary block' description='Block where the master service section begins' />
+            <Panel.Field
+              title='Generate the later services'
+              description='Copies the first service after itself, once per service below, shifted by its offset. Turn this off when the rundown already holds every service, which is what a Planning Center import writes.'
+            />
+            <Controller
+              control={control}
+              name='mirrored'
+              render={({ field: { onChange, value, ref } }) => (
+                <Switch variant='ontime' size='lg' isChecked={value} onChange={onChange} ref={ref} />
+              )}
+            />
+          </Panel.ListItem>
+        </Panel.ListGroup>
+
+        <Panel.ListGroup>
+          <Panel.ListItem>
+            <Panel.Field title='Service boundary block' description='Block where the first service section begins' />
             <Select size='sm' width='14rem' variant='ontime' {...register('boundaryBlockId')}>
               <option value=''>No boundary (single section)</option>
               {blockOptions.map((block) => (
@@ -140,7 +157,7 @@ export default function ServiceProfilesPanel() {
                 size='sm'
                 width='8rem'
                 variant='ontime-filled'
-                title={index === 0 ? 'Offset of the master service (usually 00:00)' : 'Offset from the master service'}
+                title={index === 0 ? 'Offset of the first service (usually 00:00)' : 'Offset from the first service'}
                 {...register(`services.${index}.offsetStr`, { required: true })}
               />
               <IconButton

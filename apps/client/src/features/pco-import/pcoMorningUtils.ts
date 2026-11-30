@@ -52,6 +52,14 @@ export function buildMorning(items: PcoPlanSheetItem[]): Morning {
   return { rows, leftOut };
 }
 
+/** names as a sentence says them: "the 9am", "the 9am and the 11am", "A, B and C" */
+export function listOf(names: string[]): string {
+  if (names.length < 2) {
+    return names[0] ?? '';
+  }
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /**
  * Why a row produces nothing, in the reader's terms rather than the rules'.
  *
@@ -62,7 +70,7 @@ export function buildMorning(items: PcoPlanSheetItem[]): Morning {
  */
 export function leftOutReason(item: PcoPlanSheetItem): string {
   if (item.excludedFrom) {
-    return 'only in the other service — Ontime copies that one from this one, so importing it here would double it';
+    return 'not in this service in Planning Center — it is imported into the service it does belong to';
   }
   if (item.itemType === 'header') {
     return 'a heading in Planning Center, not something that runs';

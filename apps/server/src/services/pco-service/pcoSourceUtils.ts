@@ -414,7 +414,11 @@ export function planSheetItems(
   const isRehearsalDay = day !== undefined && day.serviceTimes.length === 0;
 
   const exclusions = buildExclusionLookup(itemTimes);
-  /** kept out of the master service by Planning Center, so the mirror generates it instead */
+  /**
+   * Kept out of the service this page is laying out. The import builds it into the
+   * service PCO does put it in, which this page does not show: it lists the run
+   * sheet once, and the run sheet is the same for every service.
+   */
   const excludedFromMaster = (item: PcoItem): boolean =>
     scoped.respectMasterExclusions && masterTime !== undefined && exclusions.isExcludedFrom(item.id, masterTime.id);
 

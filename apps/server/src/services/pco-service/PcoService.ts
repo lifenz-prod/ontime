@@ -48,14 +48,16 @@ import { getState } from '../../stores/runtimeState.js';
 import { playbackBlocksRecall } from '../rundown-source-service/rundownSourceUtils.js';
 
 import { PcoClient, PcoError, type PcoCredentials } from './PcoClient.js';
-import {
-  clearStoredCredentials,
-  readStoredCredentials,
-  writeStoredCredentials,
-} from './pcoCredentialsFile.js';
+import { clearStoredCredentials, readStoredCredentials, writeStoredCredentials } from './pcoCredentialsFile.js';
 import type { PcoItem, PcoItemTime, PcoPlan, PcoPlanTime, PcoServiceType } from './pcoTypes.js';
 import { ensurePcoRulesFile, readPcoRules } from './pcoRulesFile.js';
-import { buildRundownFromPlan, groupPlanTimesByDay, type PcoBuildResult } from './pcoRundownBuilder.js';
+import {
+  buildRundownFromPlan,
+  groupPlanTimesByDay,
+  scopeRulesToServiceType,
+  serviceName,
+  type PcoBuildResult,
+} from './pcoRundownBuilder.js';
 import {
   findPinnedBySourceName,
   knownItemsFromPlans,
@@ -139,7 +141,11 @@ function loadEnvFiles(): void {
   }
   envFilesLoaded = true;
 
-  const candidates = [join(publicDir.root, '.env'), resolve(process.cwd(), '.env'), resolve(process.cwd(), '../../.env')];
+  const candidates = [
+    join(publicDir.root, '.env'),
+    resolve(process.cwd(), '.env'),
+    resolve(process.cwd(), '../../.env'),
+  ];
 
   for (const path of candidates) {
     if (existsSync(path)) {
@@ -418,9 +424,7 @@ export async function listPcoPlans(
   const config = getPcoConfig();
   const client = getClient(config);
 
-  const wanted = serviceTypeIds?.length
-    ? serviceTypeIds
-    : config.rules.pinnedServiceTypes.map((pinned) => pinned.id);
+  const wanted = serviceTypeIds?.length ? serviceTypeIds : config.rules.pinnedServiceTypes.map((pinned) => pinned.id);
 
   if (wanted.length === 0) {
     return [];
@@ -560,6 +564,9 @@ export async function getPcoPlanSheet(
       hasRehearsal: day.rehearsalTimes.length > 0,
     })),
     targetDate: buildDay?.dateKey ?? null,
+    services: (buildDay?.serviceTimes ?? []).map((planTime, index) =>
+      serviceName(planTime, index, scopeRulesToServiceType(config.rules, serviceTypeId)),
+    ),
     items: planSheetItems(entry.items, config.rules, serviceTypeId, buildDay, entry.itemTimes),
   };
 }

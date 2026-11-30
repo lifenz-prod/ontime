@@ -7,6 +7,7 @@ export const validateServiceProfiles = [
   body('services.*.id').isString().notEmpty(),
   body('services.*.name').isString().notEmpty(),
   body('services.*.offset').isInt({ min: 0, max: 86399999 }),
+  body('mirrored').optional().isBoolean(),
 
   (req: Request, res: Response, next: NextFunction) => {
     const errors = validationResult(req);
