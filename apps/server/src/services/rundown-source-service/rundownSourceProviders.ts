@@ -6,7 +6,14 @@
  * Adding a new origin means adding a provider here, the recall API stays the same.
  */
 
-import type { CustomFields, MaybeString, OntimeRundown, RundownSourceProvider, ServiceProfiles } from 'ontime-types';
+import type {
+  CustomFields,
+  MaybeString,
+  OntimeRundown,
+  PcoPlanLink,
+  RundownSourceProvider,
+  ServiceProfiles,
+} from 'ontime-types';
 
 import { fetchPcoSource, getResolvedServiceTypeId, isPcoEnabled, listPcoSources } from '../pco-service/PcoService.js';
 import {
@@ -22,6 +29,8 @@ export type FetchedSource = {
   /** providers which do not carry custom fields can omit these, the current ones are kept */
   customFields?: CustomFields | null;
   serviceProfiles?: ServiceProfiles | null;
+  /** set by a provider whose rundown can be read again later, so Ontime can watch it */
+  pcoPlan?: PcoPlanLink | null;
 };
 
 export type RundownSourceProviderApi = {

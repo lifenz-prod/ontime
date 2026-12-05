@@ -20,7 +20,7 @@ import {
   parseViewSettings,
   sanitiseCustomFields,
 } from '../parserFunctions.js';
-import { parseServiceProfiles } from '../parser.js';
+import { parsePcoPlan, parseServiceProfiles } from '../parser.js';
 
 describe('parseRundown()', () => {
   it('returns an empty array if no rundown is given', () => {
@@ -430,5 +430,41 @@ describe('parseServiceProfiles()', () => {
   it('keeps a rundown that holds every service from being mirrored', () => {
     const parsed = parseServiceProfiles({ serviceProfiles: { boundaryBlockId: 'b', services, mirrored: false } });
     expect(parsed.mirrored).toBe(false);
+  });
+});
+
+describe('parsePcoPlan()', () => {
+  const link = {
+    serviceTypeId: '156118',
+    planId: '91307938',
+    targetDate: '2026-12-06',
+    importedAt: '2026-12-06T00:00:00.000Z',
+    times: { 'pre|pco:item:i-1': { timeStart: 1000, duration: 2000 } },
+  };
+
+  it('keeps a complete link', () => {
+    expect(parsePcoPlan({ pcoPlan: link })).toEqual(link);
+  });
+
+  it('reads a project with no link as one that came from somewhere else', () => {
+    expect(parsePcoPlan({})).toBeNull();
+    expect(parsePcoPlan({ pcoPlan: null })).toBeNull();
+  });
+
+  it('discards a half-written link rather than watching a plan it cannot name', () => {
+    expect(parsePcoPlan({ pcoPlan: { planId: '91307938' } } as never)).toBeNull();
+    expect(parsePcoPlan({ pcoPlan: { serviceTypeId: '156118', planId: '91307938' } } as never)).toBeNull();
+  });
+
+  it('accepts a link written before it carried a timestamp', () => {
+    const { importedAt: _, ...withoutTimestamp } = link;
+    expect(parsePcoPlan({ pcoPlan: withoutTimestamp } as never)?.importedAt).toBe('');
+  });
+
+  it('drops a yardstick entry that is not a pair of numbers', () => {
+    const times = { good: { timeStart: 1, duration: 2 }, bad: { timeStart: '1' }, worse: null };
+    expect(parsePcoPlan({ pcoPlan: { ...link, times } } as never)?.times).toEqual({
+      good: { timeStart: 1, duration: 2 },
+    });
   });
 });

@@ -648,3 +648,64 @@ export type PcoImportResult = {
   entries: number;
   warnings: string[];
 };
+
+/**
+ * The Planning Center plan a project's rundown was built from.
+ *
+ * Kept in the project file so Ontime can read the same plan again later and see
+ * what has moved since. Null on a project whose rundown came from anywhere else,
+ * which is also what a rundown replaced by a sheet import or an upload becomes.
+ */
+export type PcoPlanLink = {
+  serviceTypeId: string;
+  planId: string;
+  /** the day of the plan the rundown was built for, YYYY-MM-DD */
+  targetDate: string;
+  /** ISO timestamp of the import this link was written by */
+  importedAt: string;
+  /**
+   * What the plan said when the rundown was built from it.
+   *
+   * The yardstick a later read is held against. Comparing a fresh read with the
+   * rundown instead would read an operator's own correction as a change in
+   * Planning Center and offer to undo it.
+   */
+  times: PcoPlanTimes;
+};
+
+/** times the plan stated, by the import key of the entry each was built into */
+export type PcoPlanTimes = Record<string, { timeStart: number; duration: number }>;
+
+/** One rundown entry whose times no longer match the plan */
+export type PcoTimeChange = {
+  /** id of the entry in the rundown, which is what the update patches */
+  id: string;
+  cue: string;
+  title: string;
+  /** midnight-relative ms, as the rundown holds them now */
+  from: { timeStart: number; duration: number };
+  /** midnight-relative ms, as the plan now says they should be */
+  to: { timeStart: number; timeEnd: number; duration: number };
+};
+
+/**
+ * What a fresh read of the linked plan found.
+ *
+ * Only `times` can be applied: an item added to or taken out of the plan changes
+ * the shape of the run, which is a decision for a person rather than a patch.
+ */
+export type PcoPlanChanges = {
+  /** false when the project has no plan link, or Planning Center is switched off */
+  watching: boolean;
+  planId: string | null;
+  /** ISO timestamp of the last successful read, null before the first one */
+  checkedAt: string | null;
+  times: PcoTimeChange[];
+  /** titles of run sheet items the plan has that the rundown does not */
+  added: string[];
+  /** titles of imported entries the plan no longer has */
+  removed: string[];
+  /** entries whose times moved but which the running show has already passed */
+  skipped: number;
+  error: string | null;
+};

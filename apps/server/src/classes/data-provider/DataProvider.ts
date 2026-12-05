@@ -9,6 +9,7 @@ import {
   AbletonSettings,
   AutomationSettings,
   MittiSettings,
+  PcoPlanLink,
   QlabSettings,
   ServiceProfiles,
   TimecodeSettings,
@@ -68,6 +69,8 @@ export function getDataProvider() {
     setTimecode,
     getServiceProfiles,
     setServiceProfiles,
+    getPcoPlan,
+    setPcoPlan,
     getRundown,
     mergeIntoData,
   };
@@ -197,6 +200,16 @@ async function setServiceProfiles(newData: ServiceProfiles): ReadonlyPromise<Ser
   return db.data.serviceProfiles;
 }
 
+function getPcoPlan(): Readonly<PcoPlanLink> | null {
+  return db.data.pcoPlan ?? null;
+}
+
+async function setPcoPlan(newData: PcoPlanLink | null): ReadonlyPromise<PcoPlanLink | null> {
+  db.data.pcoPlan = newData === null ? null : { ...newData, times: { ...newData.times } };
+  await persist();
+  return db.data.pcoPlan;
+}
+
 function getRundown(): Readonly<OntimeRundown> {
   return db.data.rundown;
 }
@@ -215,6 +228,7 @@ async function mergeIntoData(newData: Partial<DatabaseModel>): ReadonlyPromise<D
   db.data.ableton = mergedData.ableton;
   db.data.timecode = mergedData.timecode;
   db.data.serviceProfiles = mergedData.serviceProfiles;
+  db.data.pcoPlan = mergedData.pcoPlan;
 
   await persist();
   return db.data;

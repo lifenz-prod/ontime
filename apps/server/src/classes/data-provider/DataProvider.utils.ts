@@ -17,6 +17,7 @@ export function safeMerge(existing: DatabaseModel, newData: Partial<DatabaseMode
     ableton = existing.ableton,
     timecode = existing.timecode,
     serviceProfiles = existing.serviceProfiles,
+    pcoPlan = existing.pcoPlan,
   } = newData;
 
   return {
@@ -33,5 +34,7 @@ export function safeMerge(existing: DatabaseModel, newData: Partial<DatabaseMode
     ableton: { ...existing.ableton, ...ableton },
     timecode: { ...existing.timecode, ...timecode },
     serviceProfiles: serviceProfiles ?? existing.serviceProfiles,
+    // null is a value here -- it says the rundown no longer comes from a plan
+    pcoPlan: pcoPlan === undefined ? existing.pcoPlan : pcoPlan,
   };
 }

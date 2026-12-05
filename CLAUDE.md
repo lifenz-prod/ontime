@@ -88,6 +88,13 @@ service's own start and its own per-item exclusions, so each one is built from
 those and `serviceProfiles.mirrored` comes back `false`. Google Sheet imports and
 hand-built rundowns still mirror.
 
+An import stamps every entry with an `importedFrom` key and records what the plan
+said in `pcoPlan` (a top-level `DatabaseModel` key, cleared whenever a rundown is
+replaced from anywhere else). The editor then polls `/data/pco/plan-changes` and
+offers a times-only update when Planning Center moves — compared against that
+record rather than against the rundown, so an operator's own edits are not offered
+back as changes.
+
 ## Releases (beta + stable)
 
 Releases are driven entirely by the **git tag**. Pushing a tag triggers all three release workflows at once: `build.yml` builds the desktop binaries and creates the GitHub Release, and `build_cli.yml` (npm) and `build_docker.yml` (Docker Hub) run alongside it.

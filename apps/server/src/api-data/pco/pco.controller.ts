@@ -2,6 +2,7 @@ import type {
   ErrorResponse,
   PcoImportResult,
   PcoKnownItems,
+  PcoPlanChanges,
   PcoPlanSheet,
   PcoPlanSummary,
   PcoRules,
@@ -14,8 +15,10 @@ import type { Request, Response } from 'express';
 
 import { PcoError } from '../../services/pco-service/PcoClient.js';
 import {
+  applyPcoPlanTimes,
   getPcoConfig,
   getPcoKnownItems,
+  getPcoPlanChanges,
   getPcoPlanSheet,
   getPcoStatus,
   importPcoPlan,
@@ -94,6 +97,34 @@ export async function getPlanSheet(req: Request, res: Response<PcoPlanSheet | Er
     // and each is laid out differently, so the sheet is built for one of them
     const targetDate = typeof req.query.targetDate === 'string' ? req.query.targetDate : undefined;
     res.status(200).send(await getPcoPlanSheet(serviceTypeId, planId, refresh, targetDate));
+  } catch (error) {
+    sendFailure(res, error);
+  }
+}
+
+/**
+ * What the watched plan says now, against what the rundown holds.
+ *
+ * Asked on a short loop by every open editor, so it answers from a held read
+ * rather than going to Planning Center each time, and reports a failed read in
+ * the body instead of as an error: a connector that has stopped answering should
+ * not turn into a stream of red in the client.
+ */
+export async function getPlanChanges(_req: Request, res: Response<PcoPlanChanges | ErrorResponse>) {
+  try {
+    res.status(200).send(await getPcoPlanChanges());
+  } catch (error) {
+    sendFailure(res, error);
+  }
+}
+
+/** Corrects the rundown's times to the plan's, leaving everything else alone */
+export async function postPlanChanges(
+  _req: Request,
+  res: Response<{ applied: number; skipped: number } | ErrorResponse>,
+) {
+  try {
+    res.status(200).send(await applyPcoPlanTimes());
   } catch (error) {
     sendFailure(res, error);
   }

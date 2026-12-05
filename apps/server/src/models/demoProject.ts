@@ -529,4 +529,5 @@ export const demoDb: DatabaseModel = {
     timers: [],
   },
   serviceProfiles: { boundaryBlockId: null, services: [] },
+  pcoPlan: null,
 };

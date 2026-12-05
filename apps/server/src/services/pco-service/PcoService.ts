@@ -21,16 +21,21 @@
 
 import {
   LogOrigin,
+  type OntimeRundown,
   type MaybeString,
   type PcoCredentialSource,
   type PcoCredentialsRequest,
   type PcoImportRequest,
   type PcoImportResult,
+  type PcoPlanChanges,
+  type PcoPlanLink,
+  type PcoPlanTimes,
   type PcoKnownItems,
   type PcoPlanSheet,
   type PcoPlanSummary,
   type PcoRules,
   type PcoServiceTypeSummary,
+  type PcoTimeChange,
   type PcoStatus,
 } from 'ontime-types';
 import { getErrorMessage } from 'ontime-utils';
@@ -44,10 +49,14 @@ import { logger } from '../../classes/Logger.js';
 import { publicDir } from '../../setup/index.js';
 import { patchCurrentProject } from '../project-service/ProjectService.js';
 import { getCustomFields } from '../rundown-service/rundownCache.js';
+import { patchEvents } from '../rundown-service/RundownService.js';
+import { getRundown } from '../rundown-service/rundownUtils.js';
+import { getDataProvider } from '../../classes/data-provider/DataProvider.js';
 import { getState } from '../../stores/runtimeState.js';
 import { playbackBlocksRecall } from '../rundown-source-service/rundownSourceUtils.js';
 
 import { PcoClient, PcoError, type PcoCredentials } from './PcoClient.js';
+import { diffPlanTimes, keyRundown, planTimesOf } from './pcoPlanDiff.js';
 import { clearStoredCredentials, readStoredCredentials, writeStoredCredentials } from './pcoCredentialsFile.js';
 import type { PcoItem, PcoItemTime, PcoPlan, PcoPlanTime, PcoServiceType } from './pcoTypes.js';
 import { ensurePcoRulesFile, readPcoRules } from './pcoRulesFile.js';
@@ -280,7 +289,9 @@ export async function listPcoSources(): Promise<string[]> {
  * already in the project are kept. Divergence between the two service times is
  * reported to the log rather than silently flattened.
  */
-export async function fetchPcoSource(name: string): Promise<Pick<PcoBuildResult, 'rundown' | 'serviceProfiles'>> {
+export async function fetchPcoSource(
+  name: string,
+): Promise<Pick<PcoBuildResult, 'rundown' | 'serviceProfiles'> & { pcoPlan: PcoPlanLink }> {
   const config = getPcoConfig();
   const client = getClient(config);
 
@@ -324,7 +335,17 @@ export async function fetchPcoSource(name: string): Promise<Pick<PcoBuildResult,
     logger.warning(LogOrigin.Server, `Planning Center: ${warning}`);
   }
 
-  return { rundown: result.rundown, serviceProfiles: result.serviceProfiles };
+  return {
+    rundown: result.rundown,
+    serviceProfiles: result.serviceProfiles,
+    pcoPlan: {
+      serviceTypeId: pinned.id,
+      planId: plan.id,
+      targetDate: result.day.dateKey,
+      importedAt: new Date().toISOString(),
+      times: planTimesOf(result.rundown),
+    },
+  };
 }
 
 /** Drops the cached service type and service type list, so the next call re-reads */
@@ -607,6 +628,14 @@ export async function importPcoPlan(request: PcoImportRequest): Promise<PcoImpor
     rundown: result.rundown,
     customFields: getCustomFields(),
     serviceProfiles: result.serviceProfiles,
+    // what the plan watch reads again to see whether the times have moved since
+    pcoPlan: {
+      serviceTypeId: request.serviceTypeId,
+      planId: plan.id,
+      targetDate: result.day.dateKey,
+      importedAt: new Date().toISOString(),
+      times: planTimesOf(result.rundown),
+    },
   });
 
   logger.info(
@@ -664,4 +693,228 @@ export async function setPcoCredentials(request: PcoCredentialsRequest): Promise
 export function removePcoCredentials(): void {
   clearStoredCredentials();
   resetPcoCache();
+}
+
+/* -------------------------------------------------------------------------- */
+/* watching the plan                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * How long a read of the watched plan is reused for.
+ *
+ * Every editor view asks on its own clock, and all of them want the same answer,
+ * so the first to ask does the read and the rest are served from it. A plan read
+ * is three requests against a budget of a hundred per twenty seconds.
+ */
+const planWatchInterval = 10_000;
+
+let planWatch: { at: number; changes: PcoPlanChanges } | null = null;
+let planWatchInFlight: Promise<PcoPlanChanges> | null = null;
+/** what the held read found the plan saying, which accepting it makes the new yardstick */
+let planTimesRead: PcoPlanTimes | null = null;
+
+const notWatching: PcoPlanChanges = {
+  watching: false,
+  planId: null,
+  checkedAt: null,
+  times: [],
+  added: [],
+  removed: [],
+  skipped: 0,
+  error: null,
+};
+
+/** Drops the held read, so the next ask goes back to Planning Center */
+export function forgetPcoPlanChanges(): void {
+  planWatch = null;
+  planTimesRead = null;
+}
+
+/**
+ * Leaves alone anything the running show has already reached.
+ *
+ * Correcting the entry that is loaded, or one above it, moves the ground under a
+ * service in progress. What is still ahead is fair game.
+ */
+function holdBackPassed(
+  rundown: OntimeRundown,
+  times: PcoTimeChange[],
+): { times: PcoTimeChange[]; passed: Set<string> } {
+  const { eventNow } = getState();
+  const positions = new Map(rundown.map((entry, index) => [entry.id, index]));
+  const loadedAt = eventNow ? positions.get(eventNow.id) : undefined;
+
+  if (loadedAt === undefined) {
+    return { times, passed: new Set() };
+  }
+
+  const ahead: PcoTimeChange[] = [];
+  const passed = new Set<string>();
+  for (const change of times) {
+    const at = positions.get(change.id);
+    if (at !== undefined && at <= loadedAt) {
+      passed.add(change.id);
+    } else {
+      ahead.push(change);
+    }
+  }
+  return { times: ahead, passed };
+}
+
+/**
+ * The plan as it was just read, except where the running show held a change back.
+ *
+ * Those entries keep the yardstick they had, so the change is offered again once
+ * the show is no longer standing on them rather than quietly lost.
+ */
+function nextBaseline(
+  rundown: OntimeRundown,
+  read: PcoPlanTimes,
+  was: PcoPlanTimes,
+  passed: Set<string>,
+): PcoPlanTimes {
+  if (passed.size === 0) {
+    return read;
+  }
+
+  const times = { ...read };
+  for (const [key, entry] of keyRundown(rundown)) {
+    if (passed.has(entry.id) && was[key]) {
+      times[key] = was[key];
+    }
+  }
+  return times;
+}
+
+/** Reads the watched plan and compares it against the rundown in the project */
+async function readPlanChanges(link: PcoPlanLink): Promise<PcoPlanChanges> {
+  try {
+    const config = getPcoConfig();
+    const client = getClient(config);
+
+    const plan = await client.getPlan(link.serviceTypeId, link.planId);
+    const [planTimes, content] = await Promise.all([
+      client.getPlanTimes(link.serviceTypeId, plan.id),
+      client.getPlanContent(link.serviceTypeId, plan.id),
+    ]);
+
+    const result = buildRundownFromPlan({
+      plan,
+      planTimes,
+      items: content.items,
+      itemTimes: content.itemTimes,
+      rules: config.rules,
+      targetDate: link.targetDate,
+      serviceTypeId: link.serviceTypeId,
+    });
+
+    const current = getRundown();
+    const diff = diffPlanTimes(current, result.rundown, link.times);
+    const { times, passed } = holdBackPassed(current, diff.times);
+    // held so that accepting the banner does not have to read the plan a second time
+    planTimesRead = nextBaseline(current, planTimesOf(result.rundown), link.times, passed);
+
+    const changes: PcoPlanChanges = {
+      watching: true,
+      planId: link.planId,
+      checkedAt: new Date().toISOString(),
+      times,
+      added: diff.added,
+      removed: diff.removed,
+      skipped: passed.size,
+      error: null,
+    };
+    planWatch = { at: Date.now(), changes };
+    return changes;
+  } catch (error) {
+    // a failed read is held for the same interval, so a broken token is not retried every tick
+    const changes: PcoPlanChanges = {
+      watching: true,
+      planId: link.planId,
+      checkedAt: planWatch?.changes.checkedAt ?? null,
+      times: [],
+      added: [],
+      removed: [],
+      skipped: 0,
+      error: getErrorMessage(error),
+    };
+    planWatch = { at: Date.now(), changes };
+    return changes;
+  }
+}
+
+/**
+ * What the plan this rundown came from says now.
+ *
+ * Answers without touching Planning Center when the project has no plan link, when
+ * the connector is switched off, or when a read from the last few seconds still stands.
+ */
+export async function getPcoPlanChanges(): Promise<PcoPlanChanges> {
+  const link = getDataProvider().getPcoPlan();
+  if (!link || !isPcoEnabled()) {
+    forgetPcoPlanChanges();
+    return notWatching;
+  }
+
+  if (planWatch && planWatch.changes.planId === link.planId && Date.now() - planWatch.at < planWatchInterval) {
+    return planWatch.changes;
+  }
+
+  if (!planWatchInFlight) {
+    planWatchInFlight = readPlanChanges(link);
+    planWatchInFlight.finally(() => {
+      planWatchInFlight = null;
+    });
+  }
+  return planWatchInFlight;
+}
+
+/**
+ * Corrects the rundown's times to the plan's, and nothing else.
+ *
+ * The patches are the ones a fresh comparison produces rather than ones a client
+ * sent, so what lands is what the plan says at the moment the button is pressed.
+ */
+export async function applyPcoPlanTimes(): Promise<{ applied: number; skipped: number }> {
+  const changes = await getPcoPlanChanges();
+
+  if (!changes.watching) {
+    throw new PcoError('This rundown was not imported from a Planning Center plan', 409);
+  }
+  if (changes.error) {
+    throw new PcoError(changes.error);
+  }
+  if (changes.times.length > 0) {
+    await patchEvents(
+      changes.times.map(({ id, to }) => ({
+        // all three, so the entry's own time strategy decides which two it keeps
+        id,
+        patch: { timeStart: to.timeStart, timeEnd: to.timeEnd, duration: to.duration },
+      })),
+    );
+  }
+
+  /**
+   * The plan as this read found it becomes the yardstick, so what was just accepted
+   * is not offered again. Items the read could only report move with it too -- the
+   * operator has seen them and answered -- but changes the running show held back
+   * keep their old yardstick and come round again once it has moved on.
+   */
+  const link = getDataProvider().getPcoPlan();
+  if (link && planTimesRead) {
+    await getDataProvider().setPcoPlan({ ...link, times: planTimesRead });
+  }
+  forgetPcoPlanChanges();
+
+  if (changes.times.length === 0) {
+    return { applied: 0, skipped: changes.skipped };
+  }
+
+  logger.info(
+    LogOrigin.Server,
+    `Planning Center: corrected ${changes.times.length} entr${changes.times.length === 1 ? 'y' : 'ies'} to the plan` +
+      (changes.skipped > 0 ? `, leaving ${changes.skipped} the show has passed` : ''),
+  );
+
+  return { applied: changes.times.length, skipped: changes.skipped };
 }

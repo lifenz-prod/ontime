@@ -18,6 +18,7 @@ import {
   batchEdit,
   edit,
   generate,
+  patchMany,
   remove,
   reorder,
   swap,
@@ -575,6 +576,45 @@ describe('batchEdit() mutation', () => {
       { id: '2', type: SupportedEvent.Event, cue: 'data2' },
       { id: '3', type: SupportedEvent.Event, cue: 'newData' },
     ]);
+  });
+});
+
+describe('patchMany() mutation', () => {
+  const testRundown = (): OntimeRundown => [
+    { id: '1', type: SupportedEvent.Event, cue: 'data1', duration: 10, revision: 0 } as OntimeEvent,
+    { id: '2', type: SupportedEvent.Event, cue: 'data2', duration: 20, revision: 0 } as OntimeEvent,
+    { id: '3', type: SupportedEvent.Event, cue: 'data3', duration: 30, revision: 0 } as OntimeEvent,
+  ];
+
+  it('gives each entry its own patch', () => {
+    const { newRundown, didMutate } = patchMany({
+      rundown: testRundown(),
+      patches: [
+        { id: '1', patch: { duration: 11 } },
+        { id: '3', patch: { duration: 33 } },
+      ],
+    });
+
+    expect(didMutate).toBe(true);
+    expect(newRundown).toMatchObject([
+      { id: '1', duration: 11, revision: 1 },
+      { id: '2', duration: 20, revision: 0 },
+      { id: '3', duration: 33, revision: 1 },
+    ]);
+  });
+
+  it('leaves the rundown alone when every patch says what is already there', () => {
+    const rundown = testRundown();
+    const { newRundown, didMutate } = patchMany({ rundown, patches: [{ id: '2', patch: { duration: 20 } }] });
+
+    expect(didMutate).toBe(false);
+    expect(newRundown).toBe(rundown);
+  });
+
+  it('ignores a patch for an entry that is no longer there', () => {
+    const { didMutate } = patchMany({ rundown: testRundown(), patches: [{ id: 'gone', patch: { duration: 1 } }] });
+
+    expect(didMutate).toBe(false);
   });
 });
 

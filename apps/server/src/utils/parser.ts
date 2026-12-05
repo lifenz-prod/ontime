@@ -18,6 +18,8 @@ import {
   OntimeBaseEvent,
   OntimeEvent,
   OntimeRundown,
+  PcoPlanLink,
+  PcoPlanTimes,
   ServiceProfiles,
   SupportedEvent,
   TimerType,
@@ -394,6 +396,44 @@ export function parseServiceProfiles(jsonData: Partial<DatabaseModel>): ServiceP
 }
 
 /**
+ * Parse the Planning Center plan link of a project file
+ * Anything that is not a complete link reads as "this rundown came from somewhere else"
+ */
+function parsePlanTimes(maybeTimes: unknown): PcoPlanTimes {
+  if (!maybeTimes || typeof maybeTimes !== 'object' || Array.isArray(maybeTimes)) {
+    return {};
+  }
+  const times: PcoPlanTimes = {};
+  for (const [key, value] of Object.entries(maybeTimes as Record<string, unknown>)) {
+    const stated = value as { timeStart?: unknown; duration?: unknown };
+    if (typeof stated?.timeStart === 'number' && typeof stated?.duration === 'number') {
+      times[key] = { timeStart: stated.timeStart, duration: stated.duration };
+    }
+  }
+  return times;
+}
+
+export function parsePcoPlan(jsonData: Partial<DatabaseModel>): PcoPlanLink | null {
+  const maybeLink = jsonData?.pcoPlan;
+  if (!maybeLink || typeof maybeLink !== 'object') {
+    return null;
+  }
+  const { serviceTypeId, planId, targetDate, importedAt, times } = maybeLink;
+  if (typeof serviceTypeId !== 'string' || typeof planId !== 'string' || typeof targetDate !== 'string') {
+    return null;
+  }
+  return {
+    serviceTypeId,
+    planId,
+    targetDate,
+    importedAt: typeof importedAt === 'string' ? importedAt : '',
+    // a link with nothing to compare against reports no changes, which is better
+    // than reading every difference as one Planning Center made
+    times: parsePlanTimes(times),
+  };
+}
+
+/**
  * @description handles parsing of ontime project file
  * @param {object} jsonData - project file to be parsed
  * @returns {object} - parsed object
@@ -426,6 +466,7 @@ export function parseDatabaseModel(jsonData: Partial<DatabaseModel>): { data: Da
     ableton: parseAbletonSettings(jsonData),
     timecode: parseTimecodeSettings(jsonData),
     serviceProfiles: parseServiceProfiles(jsonData),
+    pcoPlan: parsePcoPlan(jsonData),
   };
 
   return { data, errors };
@@ -450,21 +491,23 @@ function inferStrategy(end: unknown, duration: unknown, fallback: TimeStrategy):
 }
 
 /**
- * Carries over the service-instance tags of a generated entry, which are only present on generated sections
+ * Tags that belong to the entry rather than to what it says: which service it was
+ * generated for, and what it was imported from. Nothing in the editor writes these,
+ * so every path that rebuilds an entry has to carry them across or they are lost on
+ * the first edit.
  */
-type ServiceInstanceTags = Pick<OntimeBaseEvent, 'generatedFor' | 'mirrorOf' | 'deviated'>;
+type CarriedTags = Pick<OntimeBaseEvent, 'generatedFor' | 'mirrorOf' | 'deviated' | 'importedFrom'>;
 
-export function pickServiceInstanceTags(
-  original: ServiceInstanceTags,
-  patch: ServiceInstanceTags = {},
-): ServiceInstanceTags {
-  const tags: ServiceInstanceTags = {};
+export function pickCarriedTags(original: CarriedTags, patch: CarriedTags = {}): CarriedTags {
+  const tags: CarriedTags = {};
   const generatedFor = patch.generatedFor ?? original.generatedFor;
   const mirrorOf = patch.mirrorOf ?? original.mirrorOf;
   const deviated = patch.deviated ?? original.deviated;
+  const importedFrom = patch.importedFrom ?? original.importedFrom;
   if (generatedFor) tags.generatedFor = generatedFor;
   if (mirrorOf) tags.mirrorOf = mirrorOf;
   if (deviated) tags.deviated = deviated;
+  if (importedFrom) tags.importedFrom = importedFrom;
   return tags;
 }
 
@@ -492,7 +535,8 @@ export function createPatch(originalEvent: OntimeEvent, patchEvent: Partial<Onti
     endAction: validateEndAction(patchEvent.endAction, originalEvent.endAction),
     timerType: validateTimerType(patchEvent.timerType, originalEvent.timerType),
     countToEnd: typeof patchEvent.countToEnd === 'boolean' ? patchEvent.countToEnd : originalEvent.countToEnd,
-    showAsAuxTimer: typeof patchEvent.showAsAuxTimer === 'boolean' ? patchEvent.showAsAuxTimer : originalEvent.showAsAuxTimer,
+    showAsAuxTimer:
+      typeof patchEvent.showAsAuxTimer === 'boolean' ? patchEvent.showAsAuxTimer : originalEvent.showAsAuxTimer,
     hideTimer: typeof patchEvent.hideTimer === 'boolean' ? patchEvent.hideTimer : originalEvent.hideTimer,
     isPublic: typeof patchEvent.isPublic === 'boolean' ? patchEvent.isPublic : originalEvent.isPublic,
     skip: typeof patchEvent.skip === 'boolean' ? patchEvent.skip : originalEvent.skip,
@@ -508,7 +552,7 @@ export function createPatch(originalEvent: OntimeEvent, patchEvent: Partial<Onti
     timeDanger: patchEvent.timeDanger ?? originalEvent.timeDanger,
     custom: { ...originalEvent.custom, ...patchEvent.custom },
     triggers: patchEvent.triggers ?? originalEvent.triggers,
-    ...pickServiceInstanceTags(originalEvent, patchEvent),
+    ...pickCarriedTags(originalEvent, patchEvent),
   };
 }
 

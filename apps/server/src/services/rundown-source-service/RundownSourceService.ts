@@ -189,7 +189,7 @@ export async function loadRundownSource(address: SourceTarget): Promise<RundownS
 
     logger.info(LogOrigin.Server, `Recalling ${source.provider} rundown "${source.name}"`);
 
-    const { rundown, customFields, serviceProfiles } = await provider.fetch(source.name);
+    const { rundown, customFields, serviceProfiles, pcoPlan } = await provider.fetch(source.name);
     if (rundown.length < 1) {
       throw new Error(`Rundown source "${source.name}" contains no events`);
     }
@@ -202,6 +202,9 @@ export async function loadRundownSource(address: SourceTarget): Promise<RundownS
       rundown,
       customFields: nextCustomFields,
       ...(serviceProfiles ? { serviceProfiles } : {}),
+      // a provider that gave no link leaves the project with none, which is what
+      // patchCurrentProject does with a replaced rundown anyway
+      pcoPlan: pcoPlan ?? null,
     });
 
     publish({ loaded: source.name, loadedProvider: source.provider, loading: false, error: null });

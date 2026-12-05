@@ -399,6 +399,35 @@ export function batchEdit({ rundown, eventIds, patch }: BatchEditArgs): Mutating
   return { newRundown, didMutate: true };
 }
 
+type PatchManyArgs = MutationParams<{ patches: { id: string; patch: Partial<OntimeRundownEntry> }[] }>;
+/**
+ * Apply a patch of its own to each of several entries
+ *
+ * Unlike a batch edit, which writes one patch across many entries, this carries a
+ * different correction per entry -- which is what a re-read of an imported source
+ * produces, since every row moved by its own amount.
+ */
+export function patchMany({ rundown, patches }: PatchManyArgs): MutatingReturn {
+  const byId = new Map(patches.map(({ id, patch }) => [id, patch]));
+  let didMutate = false;
+
+  const newRundown = rundown.map((entry) => {
+    const patch = byId.get(entry.id);
+    if (!patch || (patch.type && entry.type !== patch.type) || !hasChanges(entry, patch)) {
+      return entry;
+    }
+    didMutate = true;
+    return makeEvent(entry, patch);
+  });
+
+  if (!didMutate) {
+    return { newRundown: rundown, didMutate: false };
+  }
+
+  setIsStale();
+  return { newRundown, didMutate: true };
+}
+
 type ReorderArgs = MutationParams<{ eventId: string; from: number; to: number }>;
 /**
  * Redorder two entries

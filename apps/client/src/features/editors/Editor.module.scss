@@ -20,6 +20,23 @@ $panel-gap: 0.5rem;
   gap: $panel-gap;
 }
 
+/**
+ * A row for the plan-change banner, and only while there is one.
+ * The banner renders nothing when the plan has not moved, and the layout is then
+ * exactly as it is without it -- no empty track, no stray gap.
+ */
+.mainContainer:has(> .planWatch) {
+  grid-template-rows: 3rem auto 1fr;
+  grid-template-areas:
+    'overview'
+    'planwatch'
+    'main';
+}
+
+.planWatch {
+  grid-area: planwatch;
+}
+
 .panelContainer {
   grid-area: main;
 

@@ -19,7 +19,7 @@ import { customFieldLabelToKey, generateId, isAlphanumericWithSpace, validateEnd
 
 import { dbModel } from '../models/dataModel.js';
 import { block as blockDef, delay as delayDef } from '../models/eventsDefinition.js';
-import { createEvent, type ErrorEmitter, pickServiceInstanceTags } from './parser.js';
+import { createEvent, type ErrorEmitter, pickCarriedTags } from './parser.js';
 
 /**
  * Parse rundown array of an entry
@@ -77,9 +77,9 @@ export function parseRundown(
       previousId = id;
       eventIndex += 1;
     } else if (isOntimeDelay(event)) {
-      newEvent = { ...delayDef, duration: event.duration, id, ...pickServiceInstanceTags(event) };
+      newEvent = { ...delayDef, duration: event.duration, id, ...pickCarriedTags(event) };
     } else if (isOntimeBlock(event)) {
-      newEvent = { ...blockDef, title: event.title, id, ...pickServiceInstanceTags(event) };
+      newEvent = { ...blockDef, title: event.title, id, ...pickCarriedTags(event) };
     } else {
       emitError?.('Unknown event type, skipping');
       continue;

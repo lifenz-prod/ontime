@@ -11,6 +11,7 @@ import AppSettings from '../app-settings/AppSettings';
 import useAppSettingsNavigation from '../app-settings/useAppSettingsNavigation';
 import { ExternalInput } from '../control/message/MessageControl';
 import { MobileEditorOverview } from '../overview/MobileOverview';
+import PcoPlanWatch from '../pco-watch/PcoPlanWatch';
 
 import rundownStyle from '../rundown/RundownExport.module.scss';
 import styles from './Editor.module.scss';
@@ -64,6 +65,8 @@ export default function IpadEditor() {
           onClick={() => setLocation('sources__gsheet_import' as Parameters<typeof setLocation>[0])}
         />
       </MobileEditorOverview>
+
+      <PcoPlanWatch className={styles.planWatch} />
 
       {isSettingsOpen ? (
         <AppSettings />

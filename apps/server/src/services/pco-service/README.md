@@ -218,6 +218,76 @@ than a step of it: no row, and its name noted on the first step inside it.
 Containment is strict. Two times with exactly the same span are the band and the
 vocalists in different rooms, and neither of them is the session.
 
+## Watching the plan
+
+Once a rundown has been built from a plan, Ontime keeps reading that plan and
+offers to correct the times when Planning Center moves them. A bar appears across
+the top of the editor — *PCO runsheet changed, update times?* — naming what moved,
+with one button that applies it.
+
+### Finding the entry again
+
+Every entry the builder makes carries an `importedFrom` key saying what in the
+plan it was made from:
+
+| key | what it is |
+| --- | --- |
+| `pco:item:<id>` | a run sheet item |
+| `pco:part:<id>:<n>` | one part of an item a split rule cut in two |
+| `pco:follow:<id>` | the follow-on a rule hangs off an item |
+| `pco:time:<id>` | a plan time, which is what the production run is built from |
+| `pco:rule:<name>` | an entry a rule states rather than the plan — the lead-in, an inferred entry |
+| `pco:service:<planTimeId>` | a service block |
+| `pco:handover:<key>` | the blank cue covering the gap into the service opening on `<key>` |
+
+The key is only unique **within a service section** — the same item is laid out
+once per service — so matching is scoped by the `pco:service:` block above it.
+A key appearing twice in one section means somebody duplicated the entry; neither
+copy is matched, and both are left alone.
+
+An entry somebody added by hand carries no key at all, which is what makes it
+invisible to the watch.
+
+### Against the plan, not against the rundown
+
+A rundown drifts from its plan for two quite different reasons: Planning Center
+moved, or somebody moved it here. Only the first is worth offering to apply.
+Comparing a fresh read against the rundown cannot tell them apart, and would answer
+an operator's own correction by offering to undo it.
+
+So the import records what the plan said at the time, in `pcoPlan.times`, and a
+later read is held against **that**. An operator's edit is invisible to the watch
+until Planning Center touches the same entry — at which point the plan's time wins,
+which is what pressing the button asks for.
+
+Linked entries complicate the comparison: one item growing by two minutes shifts
+every start below it. So a start is only compared where the rundown entry is
+**unlinked** — the top of the morning and the head of each service. Everywhere
+else only the length is compared, and the links carry the rest.
+
+### What is applied, and what is only reported
+
+Only times. An item the plan has gained or lost is named in the bar but not
+applied: it changes the shape of the run, which is a decision rather than a patch,
+and the way to take it is to import the plan again.
+
+Entries at or before the **loaded cue** are held back, so accepting the update
+during a service cannot move the ground under it. Those keep their old yardstick
+and are offered again once the show is no longer standing on them.
+
+### Cost
+
+`GET /data/pco/plan-changes`, polled by each open editor every ten seconds. The
+server holds one read for those ten seconds and shares it between every client, so
+the rate against Planning Center is three requests per ten seconds whatever is
+open, and nothing at all when the project has no plan behind it or the connector is
+off. A failed read is reported in the body rather than as an error, and is held for
+the same interval so a stale token is not retried every tick.
+
+`POST /data/pco/plan-changes` applies, from a comparison made at that moment rather
+than from anything a client sent, and moves the yardstick on to the plan as it now
+stands.
+
 ## Recalling a plan
 
 The connector is a provider behind the rundown-source API, the same one that recalls
@@ -556,8 +626,6 @@ builder or any calling code.
 - Choosing a day on a recall. The import page offers every day the plan touches,
   services or rehearsal, but a recall still takes the first day with a service.
 - Editing hand-written pattern rules in the panel, and reordering rules.
-- Watching the plan. Nothing links a rundown entry back to the PCO item it came
-  from, so there is no stable key to match on for a times-only update.
 - A length for a timed heading. The plan states when the briefing starts and not
   how long it runs -- that is decided by whatever follows it -- so the row shows a
   start and no length.

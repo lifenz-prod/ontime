@@ -3,6 +3,7 @@ import express from 'express';
 import {
   deleteCredentials,
   getKnownItems,
+  getPlanChanges,
   getPlans,
   getPlanSheet,
   getRules,
@@ -10,6 +11,7 @@ import {
   getStatus,
   postCredentials,
   postImport,
+  postPlanChanges,
   postRules,
 } from './pco.controller.js';
 import { validatePcoCredentials, validatePcoImport, validatePcoRules } from './pco.validation.js';
@@ -21,6 +23,8 @@ router.get('/service-types', getServiceTypes);
 router.get('/plans', getPlans);
 router.get('/known-items', getKnownItems);
 router.get('/plan-sheet', getPlanSheet);
+router.get('/plan-changes', getPlanChanges);
+router.post('/plan-changes', postPlanChanges);
 router.get('/rules', getRules);
 router.post('/rules', validatePcoRules, postRules);
 router.post('/import', validatePcoImport, postImport);

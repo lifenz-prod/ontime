@@ -15,6 +15,14 @@ export type OntimeBaseEvent = {
   mirrorOf?: string;
   /** Generated entry edited by hand: kept as-is instead of being re-cloned from the master */
   deviated?: boolean;
+  /**
+   * What in the imported source this entry was made from, as `<source>:<kind>:<id>` --
+   * `pco:item:9912` for a Planning Center run sheet item, `pco:time:4471` for one of
+   * its plan times. Unique within a service section, which is what lets a later read
+   * of the same plan find the entry again and correct its times without touching
+   * anything the rundown has made of it. Absent on an entry somebody added by hand.
+   */
+  importedFrom?: string;
 };
 
 export type OntimeDelay = OntimeBaseEvent & {

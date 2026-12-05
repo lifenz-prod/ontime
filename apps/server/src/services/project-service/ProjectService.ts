@@ -312,6 +312,16 @@ export async function patchCurrentProject(data: Partial<DatabaseModel>) {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars  -- we need to remove the fields before merging
   const { rundown, customFields, ...rest } = data;
+  /**
+   * A new rundown is a new source. Whoever replaced it says where it came from by
+   * passing a plan link, and a patch that passes none -- a sheet import, an upload,
+   * a recall of anything but Planning Center -- clears the one the project held, so
+   * the plan watch never offers to correct times against a plan this rundown is no
+   * longer built from.
+   */
+  if (rundown != null && rest.pcoPlan === undefined) {
+    rest.pcoPlan = null;
+  }
   // we can pass some stuff straight to the data provider
   const newData = await getDataProvider().mergeIntoData(rest);
   if (rest.timecode != null) {

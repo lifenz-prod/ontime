@@ -238,6 +238,8 @@ export function toLeadingCapitals(title: string): string {
 export type DerivedStep = {
   /** the plan time it came from, so the import page can key a row by it */
   id: string;
+  /** what in the plan it came from; see `OntimeBaseEvent.importedFrom` */
+  source: string;
   title: string;
   note: string;
   start: number;
@@ -308,7 +310,14 @@ export function rehearsalSteps(times: PcoPlanTime[], timezone: string): DerivedS
       continue;
     }
 
-    steps.push({ id: span.id, title: span.title, note: '', start: span.start, end: span.end });
+    steps.push({
+      id: span.id,
+      source: `pco:time:${span.id}`,
+      title: span.title,
+      note: '',
+      start: span.start,
+      end: span.end,
+    });
   }
 
   // what the session was called belongs on the first step of it
@@ -501,6 +510,8 @@ function makeEvent(args: {
   timeStart: number;
   duration: number;
   effect: PcoRuleEffect;
+  /** what in the plan this entry was made from; see `OntimeBaseEvent.importedFrom` */
+  source: string;
 }): OntimeEvent {
   const timeStart = wrapTimeOfDay(args.timeStart);
   const base: OntimeEvent = {
@@ -512,6 +523,7 @@ function makeEvent(args: {
     timeStart,
     duration: args.duration,
     timeEnd: wrapTimeOfDay(timeStart + args.duration),
+    importedFrom: args.source,
   };
   return applyEffect(base, args.effect);
 }
@@ -658,6 +670,8 @@ function makeHandover(into: OntimeEvent, from: OntimeEvent | undefined, timeStar
     timeEnd: into.timeStart,
     duration: (into.timeStart - timeStart + dayInMs) % dayInMs,
     revision: 0,
+    // a clone of the opening entry would otherwise answer to its import key as well
+    importedFrom: into.importedFrom ? `pco:handover:${into.importedFrom}` : undefined,
   };
 }
 
@@ -717,7 +731,7 @@ function buildRehearsalDay(args: {
       continue;
     }
     if (effect.importAs === 'block') {
-      entries.push({ type: SupportedEvent.Block, id: generateId(), title: step.title });
+      entries.push({ type: SupportedEvent.Block, id: generateId(), title: step.title, importedFrom: step.source });
       continue;
     }
 
@@ -725,7 +739,9 @@ function buildRehearsalDay(args: {
       warnings.push(`Nothing follows "${step.title}" in the plan, so it was imported as 0:00.`);
     }
 
-    entries.push(makeEvent({ title: step.title, note: step.note, timeStart: step.start, duration, effect }));
+    entries.push(
+      makeEvent({ title: step.title, note: step.note, timeStart: step.start, duration, effect, source: step.source }),
+    );
   }
 
   /**
@@ -887,6 +903,8 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
       effect: PcoRuleEffect;
       /** a divider rather than a timed entry */
       isBlock: boolean;
+      /** what in the plan it was made from; see `OntimeBaseEvent.importedFrom` */
+      source: string;
       /**
        * Generated from the entry above rather than from a row of its own: a part an
        * item lists as included, or the entry a follow-on rule adds after it. Where the
@@ -941,6 +959,8 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
             duration: fold.members.reduce((total, member) => total + durationOf(member), 0),
             effect: { ...resolveEffect(item, rules).effect, ...fold.rule.effect },
             isBlock: false,
+            // the item the fold opens on, which is the one a later read finds again
+            source: `pco:item:${item.id}`,
           });
           continue;
         }
@@ -1007,9 +1027,10 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
           duration: held,
           effect,
           isBlock: isBlockUnit,
+          source: `pco:item:${item.id}`,
         });
 
-        for (const part of split.parts) {
+        for (const [partIndex, part] of split.parts.entries()) {
           units.push({
             title: part,
             note: '',
@@ -1017,7 +1038,8 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
             // resolved by title like any entry, so a rule can reach "Altar Call"
             effect: resolveEffectFor({ title: part, itemType: 'item', servicePosition }, rules).effect,
             isBlock: false,
-            // no item of its own: the divergence report describes the row it came from
+            // no item of its own, so it is keyed by the row it was listed on
+            source: `pco:part:${item.id}:${partIndex}`,
             attached: true,
           });
         }
@@ -1034,6 +1056,8 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
               duration: Math.max(0, full - held),
               effect: followEffect,
               isBlock: false,
+              // the time it takes is the remainder of that item's, so it is keyed by it
+              source: `pco:follow:${item.id}`,
               attached: true,
             });
           }
@@ -1062,7 +1086,12 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
       for (const unit of units) {
         if (unit.isBlock) {
           // a divider, not a timed entry -- but its length still shifts what follows
-          const block: OntimeBlock = { type: SupportedEvent.Block, id: generateId(), title: unit.title };
+          const block: OntimeBlock = {
+            type: SupportedEvent.Block,
+            id: generateId(),
+            title: unit.title,
+            importedFrom: unit.source,
+          };
           entries.push({ sortKey: cursor, entry: block });
           cursor += unit.duration;
           continue;
@@ -1079,6 +1108,7 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
           timeStart: cursor,
           duration: unit.duration,
           effect: unit.effect,
+          source: unit.source,
         });
         if (unit.attached) {
           attachedEntryIds.add(event.id);
@@ -1128,7 +1158,8 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
           rules.normaliseTitleCase ? toLeadingCapitals(withoutTime) : withoutTime,
           rules.titleWords,
         );
-        derivedSteps.push({ id: item.id, title, note: '', start: stated, end: null });
+        // a header is an item, and that is what a later read of the plan looks it up by
+        derivedSteps.push({ id: item.id, source: `pco:item:${item.id}`, title, note: '', start: stated, end: null });
       }
     }
 
@@ -1259,7 +1290,7 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
       if (effect.importAs === 'block') {
         derivedEntries.push({
           sortKey: step.start,
-          entry: { type: SupportedEvent.Block, id: generateId(), title: step.title },
+          entry: { type: SupportedEvent.Block, id: generateId(), title: step.title, importedFrom: step.source },
         });
         continue;
       }
@@ -1270,7 +1301,14 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
 
       derivedEntries.push({
         sortKey: step.start,
-        entry: makeEvent({ title: step.title, note: step.note, timeStart: step.start, duration, effect }),
+        entry: makeEvent({
+          title: step.title,
+          note: step.note,
+          timeStart: step.start,
+          duration,
+          effect,
+          source: step.source,
+        }),
       });
     }
 
@@ -1292,6 +1330,7 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
             timeStart: start,
             duration: rules.leadIn.duration,
             effect,
+            source: 'pco:rule:lead-in',
           }),
         });
       }
@@ -1329,6 +1368,7 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
           timeStart,
           duration: inferred.duration,
           effect: { ...baseEffect(rules), ...inferred.effect },
+          source: `pco:rule:${inferred.name}`,
         }),
       };
 
@@ -1399,7 +1439,13 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
   const unlinked = new Set<string>();
 
   for (let index = 0; index < layouts.length; index++) {
-    const block: OntimeBlock = { type: SupportedEvent.Block, id: generateId(), title: services[index].name };
+    const block: OntimeBlock = {
+      type: SupportedEvent.Block,
+      id: generateId(),
+      title: services[index].name,
+      // what a later read of the plan matches its sections against
+      importedFrom: `pco:service:${day.serviceTimes[index].id}`,
+    };
     serviceBlocks.push(block);
     rundown.push(block);
 

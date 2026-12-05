@@ -9,6 +9,7 @@ import { useWindowTitle } from '../../common/hooks/useWindowTitle';
 import AppSettings from '../app-settings/AppSettings';
 import useAppSettingsNavigation from '../app-settings/useAppSettingsNavigation';
 import { EditorOverview } from '../overview/Overview';
+import PcoPlanWatch from '../pco-watch/PcoPlanWatch';
 
 import Finder from './finder/Finder';
 import WelcomePlacement from './welcome/WelcomePlacement';
@@ -73,6 +74,7 @@ export default function Editor() {
           onClick={toggleSettings}
         />
       </EditorOverview>
+      <PcoPlanWatch className={styles.planWatch} />
       {isSettingsOpen ? (
         <AppSettings />
       ) : (

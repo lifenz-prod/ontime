@@ -31,6 +31,7 @@ export async function patchPartialProjectFile(req: Request, res: Response<Databa
       ableton,
       timecode,
       serviceProfiles,
+      pcoPlan,
     } = req.body;
     const patchDb: DatabaseModel = {
       rundown,
@@ -45,6 +46,8 @@ export async function patchPartialProjectFile(req: Request, res: Response<Databa
       ableton,
       timecode,
       serviceProfiles,
+      // an uploaded project states its own plan link, or has none and is watched by nothing
+      pcoPlan: pcoPlan ?? null,
     };
 
     const newData = await projectService.patchCurrentProject(patchDb);

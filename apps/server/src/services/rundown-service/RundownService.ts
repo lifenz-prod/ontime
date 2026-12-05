@@ -197,6 +197,31 @@ export async function batchEditEvents(ids: string[], data: Partial<OntimeEvent>)
 }
 
 /**
+ * Applies a patch of its own to each of several entries
+ *
+ * What a re-read of an imported source asks for: every row moved by its own
+ * amount, so one shared patch would not do.
+ */
+export async function patchEvents(patches: { id: string; patch: Partial<OntimeEvent> }[]) {
+  const scopedMutation = cache.mutateCache(cache.patchMany);
+  const { didMutate } = await scopedMutation({ patches });
+
+  if (!didMutate) {
+    return;
+  }
+
+  const ids = patches.map(({ id }) => id);
+
+  // notify runtime that rundown has changed
+  updateRuntimeOnChange();
+
+  // notify timer and external services of change
+  notifyChanges({ timer: ids, external: true });
+
+  maybeRegenerateServiceInstances(ids);
+}
+
+/**
  * reorders a given event
  * @param {string} eventId - ID of event from, for sanity check
  * @param {number} from - index of event from

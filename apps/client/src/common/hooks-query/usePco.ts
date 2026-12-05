@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type {
   PcoKnownItems,
+  PcoPlanChanges,
   PcoPlanSheet,
   PcoPlanSummary,
   PcoRules,
@@ -8,11 +9,21 @@ import type {
   PcoStatus,
 } from 'ontime-types';
 
-import { PCO_KNOWN_ITEMS, PCO_PLAN_SHEET, PCO_PLANS, PCO_RULES, PCO_SERVICE_TYPES, PCO_STATUS } from '../api/constants';
 import {
+  PCO_KNOWN_ITEMS,
+  PCO_PLAN_CHANGES,
+  PCO_PLAN_SHEET,
+  PCO_PLANS,
+  PCO_RULES,
+  PCO_SERVICE_TYPES,
+  PCO_STATUS,
+} from '../api/constants';
+import {
+  applyPcoPlanChanges,
   deletePcoCredentials,
   editPcoRules,
   getPcoKnownItems,
+  getPcoPlanChanges,
   getPcoPlans,
   getPcoPlanSheet,
   getPcoRules,
@@ -110,6 +121,41 @@ export function usePcoPlanSheet(
   });
 
   return { data, isFetching, isError, error, refetch };
+}
+
+/**
+ * Whether the plan the rundown was imported from has moved since.
+ *
+ * The one PCO query that polls. It is cheap to ask -- the server answers from a
+ * read it holds for ten seconds and shares between every open editor, and answers
+ * without touching Planning Center at all when the project has no plan behind it.
+ * A failed read comes back in the body rather than as an error, so a connector
+ * that has stopped answering shows as a message instead of an empty banner.
+ */
+export function usePcoPlanChanges() {
+  const { data, refetch } = useQuery<PcoPlanChanges>({
+    queryKey: PCO_PLAN_CHANGES,
+    queryFn: getPcoPlanChanges,
+    networkMode: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 10 * 1000,
+    retry: false,
+  });
+
+  return { data, refetch };
+}
+
+export function usePcoPlanChangesMutation() {
+  const { isPending, mutateAsync } = useMutation({
+    mutationFn: applyPcoPlanChanges,
+    onError: (error) => logAxiosError('Error updating times from Planning Center', error),
+    onSuccess: () => {
+      // the rundown comes down the websocket, the banner is asked again
+      ontimeQueryClient.invalidateQueries({ queryKey: PCO_PLAN_CHANGES });
+    },
+  });
+
+  return { isPending, applyChanges: mutateAsync };
 }
 
 export function usePcoRules() {

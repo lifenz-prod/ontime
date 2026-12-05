@@ -82,4 +82,5 @@ export const dbModel: DatabaseModel = {
     timers: [],
   },
   serviceProfiles: { boundaryBlockId: null, services: [] },
+  pcoPlan: null,
 };

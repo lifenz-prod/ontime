@@ -86,6 +86,7 @@ describe('safeMerge', () => {
       timers: [],
     },
     serviceProfiles: { boundaryBlockId: null, services: [] },
+    pcoPlan: null,
   } as DatabaseModel;
 
   it('returns existing data if new data is not provided', () => {

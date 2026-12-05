@@ -4,6 +4,7 @@ import type {
   PcoImportRequest,
   PcoImportResult,
   PcoKnownItems,
+  PcoPlanChanges,
   PcoPlanSheet,
   PcoPlanSummary,
   PcoRules,
@@ -50,6 +51,18 @@ export async function getPcoPlanSheet(
   const res = await axios.get(`${pcoPath}/plan-sheet`, {
     params: { serviceTypeId, planId, ...(refresh ? { refresh: 'true' } : {}), ...(targetDate ? { targetDate } : {}) },
   });
+  return res.data;
+}
+
+/** what the plan this rundown came from says now, against what the rundown holds */
+export async function getPcoPlanChanges(): Promise<PcoPlanChanges> {
+  const res = await axios.get(`${pcoPath}/plan-changes`);
+  return res.data;
+}
+
+/** corrects the rundown's times to the plan's, leaving everything else alone */
+export async function applyPcoPlanChanges(): Promise<{ applied: number; skipped: number }> {
+  const res = await axios.post(`${pcoPath}/plan-changes`);
   return res.data;
 }
 

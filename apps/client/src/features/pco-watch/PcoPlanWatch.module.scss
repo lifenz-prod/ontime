@@ -1,0 +1,40 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+
+  padding: 0.75rem 1rem;
+  border-radius: var(--editor--panel__br);
+  border: 1px solid $orange-700;
+  background-color: $orange-1350;
+  color: $ui-white;
+}
+
+.text {
+  flex: 1 1 20rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.title {
+  font-weight: 600;
+  color: $orange-500;
+}
+
+/* what moved, kept to a line: the rundown itself shows the detail once applied */
+.detail {
+  font-size: calc(1rem - 2px);
+  color: $label-gray;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+}

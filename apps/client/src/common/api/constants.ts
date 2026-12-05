@@ -21,6 +21,7 @@ export const PCO_PLANS = ['pcoPlans'];
 export const PCO_KNOWN_ITEMS = ['pcoKnownItems'];
 export const PCO_PLAN_SHEET = ['pcoPlanSheet'];
 export const PCO_RULES = ['pcoRules'];
+export const PCO_PLAN_CHANGES = ['pcoPlanChanges'];
 export const QLAB = ['qlab'];
 export const MITTI = ['mitti'];
 export const ABLETON = ['ableton'];

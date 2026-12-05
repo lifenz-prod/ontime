@@ -1732,3 +1732,65 @@ describe('a day of the plan that holds a rehearsal and no service', () => {
     );
   });
 });
+
+describe('the key that links an entry back to the plan', () => {
+  const corrected = () => build({ rules: shippedRules });
+
+  it('stamps every entry it makes', () => {
+    const result = corrected();
+    const unmarked = result.rundown.filter((entry) => !entry.importedFrom);
+
+    expect(unmarked).toEqual([]);
+  });
+
+  it('names the plan time on each service block, so a section can be found again', () => {
+    const result = corrected();
+    const blocks = result.rundown.filter(isOntimeBlock).filter((entry) => entry.importedFrom?.startsWith('pco:'));
+
+    expect(blocks.map((block) => block.importedFrom)).toEqual(
+      expect.arrayContaining(['pco:service:t-9am', 'pco:service:t-11am']),
+    );
+  });
+
+  it('gives one key per entry within a service, so a later read can tell them apart', () => {
+    const result = corrected();
+
+    for (const index of [0, 1]) {
+      const keys = sectionOf(result, index).map((entry) => entry.importedFrom);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+
+  it('gives an item the same key in every service it is in', () => {
+    const result = corrected();
+    const keyed = (index: number) =>
+      new Map(sectionOf(result, index).map((entry) => [entry.importedFrom, titleOf(entry)]));
+
+    const first = keyed(0);
+    const second = keyed(1);
+    const shared = [...second.keys()].filter((key) => first.has(key));
+
+    expect(shared.length).toBeGreaterThan(0);
+    for (const key of shared) {
+      expect(second.get(key)).toBe(first.get(key));
+    }
+  });
+
+  it('leaves a key out of the service PCO excludes it from', () => {
+    const result = corrected();
+    const keysIn = (index: number) => sectionOf(result, index).map((entry) => entry.importedFrom);
+
+    // "Doors Open // 9am" is excluded from the 11am, and its counterpart the other way
+    expect(keysIn(0)).toContain('pco:item:i-04');
+    expect(keysIn(0)).not.toContain('pco:item:i-03');
+    expect(keysIn(1)).toContain('pco:item:i-03');
+    expect(keysIn(1)).not.toContain('pco:item:i-04');
+  });
+
+  it('gives the hand-over entry a key of its own rather than the one it was cloned from', () => {
+    const result = corrected();
+    const blank = sectionOf(result, 1).find((entry) => isOntimeEvent(entry) && entry.title === '');
+
+    expect(blank?.importedFrom).toMatch(/^pco:handover:/);
+  });
+});

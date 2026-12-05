@@ -4,6 +4,7 @@ import type {
   CustomFields,
   MittiSettings,
   OntimeRundown,
+  PcoPlanLink,
   ProjectData,
   QlabSettings,
   ServiceProfiles,
@@ -26,4 +27,6 @@ export type DatabaseModel = {
   ableton: AbletonSettings;
   timecode: TimecodeSettings;
   serviceProfiles: ServiceProfiles;
+  /** the Planning Center plan this rundown was built from, null when it came from anywhere else */
+  pcoPlan: PcoPlanLink | null;
 };

@@ -12,6 +12,7 @@ import AppSettings from '../app-settings/AppSettings';
 import useAppSettingsNavigation from '../app-settings/useAppSettingsNavigation';
 import { ExternalInput } from '../control/message/MessageControl';
 import { MobileEditorOverview } from '../overview/MobileOverview';
+import PcoPlanWatch from '../pco-watch/PcoPlanWatch';
 
 import rundownStyle from '../rundown/RundownExport.module.scss';
 import styles from './Editor.module.scss';
@@ -38,7 +39,6 @@ export default function MobileEditor() {
       });
     }
   }, [setLocation]);
-
 
   const toggleSettings = useCallback(() => {
     if (isSettingsOpen) {
@@ -73,6 +73,7 @@ export default function MobileEditor() {
           onClick={toggleSettings}
         />
       </MobileEditorOverview>
+      <PcoPlanWatch className={styles.planWatch} />
       {!isSettingsOpen && tabs.length > 0 && (
         <ButtonGroup size='md' variant='ontime-subtle' spacing={3} mx={4} my={2}>
           {tabs.map((tab) => (
