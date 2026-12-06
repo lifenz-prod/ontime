@@ -6,9 +6,13 @@ import { coerceBoolean, coerceString } from '../../utils/coerceType.js';
 /**
  * Creates a valid Message object from a payload
  * @throws if the payload is not an object
+ *
+ * Nothing is decoded here: the HTTP router decodes its own path, and OSC and the
+ * websocket carry the text as it was typed. Decoding again cost us the messages
+ * that hold a literal percent -- "100% there" is not a valid escape and threw.
  */
 export function validateMessage(message: unknown): string {
-  return decodeURI(coerceString(message));
+  return coerceString(message);
 }
 
 /**
@@ -20,7 +24,7 @@ export function validateTimerMessage(message: unknown): Partial<TimerMessage> {
 
   const result: Partial<TimerMessage> = {};
 
-  if ('text' in message) result.text = decodeURI(coerceString(message.text));
+  if ('text' in message) result.text = coerceString(message.text);
   if ('visible' in message) result.visible = coerceBoolean(message.visible);
   if ('blink' in message) result.blink = coerceBoolean(message.blink);
   if ('blackout' in message) result.blackout = coerceBoolean(message.blackout);

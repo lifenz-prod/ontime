@@ -17,6 +17,17 @@ function asProvider(value: unknown): RundownSourceProvider | undefined {
   return providerIds.find((id) => id === wanted);
 }
 
+/** reads a recall address out of `{ index }` or `{ name }`, undefined when it holds neither */
+function addressIn(record: Record<string, unknown>): unknown {
+  if ('index' in record) {
+    return record.index;
+  }
+  if ('name' in record) {
+    return record.name;
+  }
+  return undefined;
+}
+
 /**
  * Resolves the payload of a source recall.
  *
@@ -33,11 +44,10 @@ export function parseSourceTarget(payload: unknown): SourceTarget {
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
     provider = asProvider(record.provider);
+    const address = addressIn(record);
 
-    if ('index' in record) {
-      value = record.index;
-    } else if ('name' in record) {
-      value = record.name;
+    if (address !== undefined) {
+      value = address;
     } else {
       /**
        * `{ pco: 1 }`, which is what a provider in the path becomes: both the OSC and
@@ -53,6 +63,18 @@ export function parseSourceTarget(payload: unknown): SourceTarget {
       }
       provider = keyed;
       value = record[keys[0]];
+
+      /**
+       * `{ pco: { name: 'Central AM' } }`, which is what `GET /api/loadsource/pco?name=Central AM`
+       * folds into: the provider comes from the path and the address from the query
+       * string, so the HTTP adapter nests one inside the other.
+       */
+      if (value && typeof value === 'object') {
+        value = addressIn(value as Record<string, unknown>);
+        if (value === undefined) {
+          throw new Error('Payload is not a valid source index or name');
+        }
+      }
     }
   }
 

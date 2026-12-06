@@ -40,6 +40,12 @@ describe('parseSourceTarget', () => {
     expect(parseSourceTarget({ gsheet: 'Rehearsal' })).toEqual({ provider: 'gsheet', target: 'Rehearsal' });
   });
 
+  it('reads a provider in the path with the address in the query string', () => {
+    // GET /api/loadsource/pco?name=Central AM arrives with one nested in the other
+    expect(parseSourceTarget({ pco: { name: 'Central AM' } })).toEqual({ provider: 'pco', target: 'Central AM' });
+    expect(parseSourceTarget({ gsheet: { index: '2' } })).toEqual({ provider: 'gsheet', target: 2 });
+  });
+
   it('leaves a name that merely contains a colon alone', () => {
     expect(parseSourceTarget('Sunday: Christmas Eve')).toEqual({
       provider: undefined,
@@ -55,6 +61,7 @@ describe('parseSourceTarget', () => {
     expect(() => parseSourceTarget(null)).toThrowError(/not a valid source/);
     expect(() => parseSourceTarget('')).toThrowError(/not a valid source/);
     expect(() => parseSourceTarget({ nonsense: 1, andMore: 2 })).toThrowError(/not a valid source/);
+    expect(() => parseSourceTarget({ pco: { nonsense: 1 } })).toThrowError(/not a valid source/);
     expect(() => parseSourceTarget(0)).toThrowError(/out of range/);
     expect(() => parseSourceTarget(-1)).toThrowError(/out of range/);
     expect(() => parseSourceTarget(1.5)).toThrowError(/out of range/);

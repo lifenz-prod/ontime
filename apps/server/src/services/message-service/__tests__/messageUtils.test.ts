@@ -34,3 +34,15 @@ describe('validateTimerMessage()', () => {
     expect(validateTimerMessage(payload)).toStrictEqual(expected);
   });
 });
+
+describe('message text is taken as it stands', () => {
+  it('leaves a literal percent alone', () => {
+    // decoding it here threw "URI malformed"; the HTTP router decodes its own path
+    expect(validateMessage('100% there')).toBe('100% there');
+    expect(validateTimerMessage({ text: '100% there' })).toStrictEqual({ text: '100% there' });
+  });
+
+  it('leaves an escape that the sender meant literally alone', () => {
+    expect(validateMessage('see %20 for a space')).toBe('see %20 for a space');
+  });
+});

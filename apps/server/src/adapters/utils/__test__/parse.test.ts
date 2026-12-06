@@ -1,4 +1,4 @@
-import { integrationPayloadFromPath } from '../parse.js';
+import { integrationPayloadFromPath, integrationRequestFromPath } from '../parse.js';
 
 describe('objectFromPath()', () => {
   it('start index', () => {
@@ -48,5 +48,51 @@ describe('objectFromPath()', () => {
 
     const obj = integrationPayloadFromPath(arr, value);
     expect(obj).toStrictEqual(objExpected);
+  });
+});
+
+describe('integrationRequestFromPath()', () => {
+  it('reads the action and a value from the path', () => {
+    expect(integrationRequestFromPath('/loadsource/3')).toStrictEqual({ action: 'loadsource', payload: '3' });
+  });
+
+  it('hands the query string over when the path carries nothing else', () => {
+    expect(integrationRequestFromPath('/loadsource', { name: 'Rehearsal' })).toStrictEqual({
+      action: 'loadsource',
+      payload: { name: 'Rehearsal' },
+    });
+  });
+
+  it('decodes a value in the path, which is how names with spaces arrive', () => {
+    // express leaves req.path encoded, so without this the name is looked up as "Central%20AM"
+    expect(integrationRequestFromPath('/loadsource/pco/Central%20AM')).toStrictEqual({
+      action: 'loadsource',
+      payload: { pco: 'Central AM' },
+    });
+  });
+
+  it('nests the query string under a path segment', () => {
+    expect(integrationRequestFromPath('/loadsource/pco', { name: 'Central AM' })).toStrictEqual({
+      action: 'loadsource',
+      payload: { pco: { name: 'Central AM' } },
+    });
+  });
+
+  it('keeps an encoded slash inside its segment', () => {
+    expect(integrationRequestFromPath('/loadsource/gsheet/Run%2FShow')).toStrictEqual({
+      action: 'loadsource',
+      payload: { gsheet: 'Run/Show' },
+    });
+  });
+
+  it('passes a malformed escape through rather than throwing', () => {
+    expect(integrationRequestFromPath('/message/timer/text/100%')).toStrictEqual({
+      action: 'message',
+      payload: { timer: { text: '100%' } },
+    });
+  });
+
+  it('reports no action for an empty path', () => {
+    expect(integrationRequestFromPath('/')).toStrictEqual({ action: '', payload: undefined });
   });
 });

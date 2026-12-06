@@ -10,7 +10,7 @@ import { LogOrigin } from 'ontime-types';
 import express, { type Request, type Response } from 'express';
 
 import { logger } from '../classes/Logger.js';
-import { integrationPayloadFromPath } from '../adapters/utils/parse.js';
+import { integrationRequestFromPath } from '../adapters/utils/parse.js';
 
 import { dispatchFromAdapter } from './integration.controller.js';
 import { getErrorMessage } from 'ontime-utils';
@@ -28,21 +28,14 @@ integrationRouter.get('/', (_req: Request, res: Response<{ message: string }>) =
  * All calls are sent to the dispatcher
  */
 integrationRouter.get('/*', (req: Request, res: Response) => {
-  let action = req.path.substring(1);
+  const query = isEmptyObject(req.query) ? undefined : (req.query as object);
+  const { action, payload } = integrationRequestFromPath(req.path, query);
+
   if (!action) {
     return res.status(400).json({ error: 'No action found' });
   }
 
   try {
-    const actionArray = action.split('/');
-    const query = isEmptyObject(req.query) ? undefined : (req.query as object);
-    let payload = {};
-    if (actionArray.length > 1) {
-      action = actionArray.shift();
-      payload = integrationPayloadFromPath(actionArray, query);
-    } else {
-      payload = query;
-    }
     const reply = dispatchFromAdapter(action, payload, 'http');
     res.status(202).json(reply);
   } catch (error) {

@@ -119,10 +119,17 @@ from the wrong origin is worse than doing nothing:
 GET /api/loadsource/3
 GET /api/loadsource?name=Rehearsal
 GET /api/loadsource/pco/1
+GET /api/loadsource/pco/Central%20AM
 GET /api/loadsource/pco?name=Central%20AM
 GET /api/refreshsources
 GET /api/sources
 ```
+
+A name in the **path** has to be percent encoded, spaces and all: `Central AM rehearsal`
+is `Central%20AM%20rehearsal`, and a name holding a slash needs `%2F` so the path is not
+split on it. A name in the **query string** is encoded the same way, and most clients
+(Companion, a browser, `curl`) do it for you. The two forms are equivalent; use whichever
+the client makes easier.
 
 ## What a recall does
 
