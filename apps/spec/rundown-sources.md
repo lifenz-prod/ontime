@@ -27,10 +27,12 @@ The runtime store gained a `rundownSources` key. Like every other store key it i
       { "index": 2, "providerIndex": 2, "name": "Rehearsal", "provider": "gsheet" },
       { "index": 3, "providerIndex": 1, "name": "Central AM", "provider": "pco" },
       { "index": 4, "providerIndex": 2, "name": "Central PM", "provider": "pco" },
+      { "index": 5, "providerIndex": 3, "name": "Central AM rehearsal", "provider": "pco" },
+      { "index": 6, "providerIndex": 4, "name": "Central PM rehearsal", "provider": "pco" },
     ],
     "providers": [
       { "id": "gsheet", "containerId": "1a2b3c...", "count": 2, "error": null },
-      { "id": "pco", "containerId": null, "count": 2, "error": null },
+      { "id": "pco", "containerId": null, "count": 4, "error": null },
     ],
     "loaded": "Central AM", // name of the source last recalled, null before the first recall
     "loadedProvider": "pco", // which origin it came from
@@ -50,7 +52,8 @@ Two addresses, and the difference matters when building buttons:
   provider should use this together with the provider name.
 
 Names are the other option, and for Planning Center they are the better one: a source is named after the
-service type, so "Central AM" keeps meaning the next Central AM service and a button built on it does
+service type and the day of its plan that is wanted, so "Central AM" keeps meaning the next Central AM
+service and "Central AM rehearsal" the midweek run that plan carries, and a button built on either does
 not expire. Reordering tabs in Google Sheets reshuffles indices, so name those too if the buttons need
 to survive it.
 
@@ -162,13 +165,20 @@ layout**, so the recall picks up the same mapping.
 | provider | container        | sources                      | named by              | resolves to               |
 | -------- | ---------------- | ---------------------------- | --------------------- | ------------------------- |
 | `gsheet` | the linked sheet | its worksheet tabs           | the tab name          | that tab                  |
-| `pco`    | the organisation | its **pinned** service types | the service type name | its next plan, from today |
+| `pco`    | the organisation | its **pinned** service types, twice | the service type and day | a day of its next plan, from today |
 
 Planning Center is addressed by service type, not by plan. A recall resolves the soonest plan dated
 today or later at the moment it runs, so "Central AM" pressed on a Sunday morning loads that morning's
 run sheet, and the same button still works next week. Only **pinned** service types are listed — the
 organisation this was built for has 329 of them, and the pins are the ones it actually uses, set on the
 Planning Center tab in app settings.
+
+Each pinned service type contributes two sources, because a plan is more than one morning: `Central AM`
+is the day the services run, `Central AM rehearsal` the midweek run the same plan carries. Of the days
+that match, the recall takes the soonest from today — the same question it asks of the plans — so a plan
+carrying a whole season of rehearsals gives the next one, not the one from two months ago. The
+rehearsals are listed after every service, so adding them left the earlier positions untouched. A
+rehearsal name is refused when the plan has no such day, rather than recalling the Sunday instead.
 
 Both providers list whenever they can. Planning Center needs a credential pair and the _Offer plans to
 Companion and OSC_ switch; the sheet needs an authenticated Google account and a linked sheet. Sheet

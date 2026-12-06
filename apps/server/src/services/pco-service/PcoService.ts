@@ -68,11 +68,12 @@ import {
   type PcoBuildResult,
 } from './pcoRundownBuilder.js';
 import {
-  findPinnedBySourceName,
+  findPcoSourceByName,
   knownItemsFromPlans,
   planSheetItems,
   maskCredentialId,
-  pinnedSourceNames,
+  pcoSourceNames,
+  pickPlanDay,
   planSourceName,
   planSummary,
   resolveServiceType,
@@ -272,14 +273,16 @@ async function useServiceType(client: PcoClient, config: PcoConfig): Promise<{ i
 }
 
 /**
- * The recallable sources: one per pinned service type.
+ * The recallable sources: the service day and the rehearsal day of each pinned
+ * service type.
  *
  * Not one per plan. A button that says "Central AM" still means the right thing
- * next Sunday; a button holding a date is dead by Monday. Which plan it resolves to
- * is decided at recall time, in `fetchPcoSource`.
+ * next Sunday; a button holding a date is dead by Monday. Which plan a name
+ * resolves to, and which of that plan's days, is decided at recall time, in
+ * `fetchPcoSource`.
  */
 export async function listPcoSources(): Promise<string[]> {
-  return pinnedSourceNames(getPcoConfig().rules.pinnedServiceTypes);
+  return pcoSourceNames(getPcoConfig().rules.pinnedServiceTypes).map((source) => source.name);
 }
 
 /**
@@ -295,13 +298,16 @@ export async function fetchPcoSource(
   const config = getPcoConfig();
   const client = getClient(config);
 
-  const pinned = findPinnedBySourceName(config.rules.pinnedServiceTypes, name);
-  if (!pinned) {
+  const source = findPcoSourceByName(config.rules.pinnedServiceTypes, name);
+  if (!source) {
     throw new PcoError(
-      `No Planning Center service type named "${name}" is pinned. ` +
-        `Available: ${pinnedSourceNames(config.rules.pinnedServiceTypes).join(', ') || 'none'}`,
+      `No Planning Center source named "${name}". ` +
+        `Available: ${pcoSourceNames(config.rules.pinnedServiceTypes)
+          .map((candidate) => candidate.name)
+          .join(', ') || 'none'}`,
     );
   }
+  const { pinned } = source;
 
   // the soonest plan from today, so a Sunday morning recall loads that morning
   const from = todayFor(config);
@@ -311,12 +317,32 @@ export async function fetchPcoSource(
     throw new PcoError(`"${pinned.name}" has no plan on or after ${from}`);
   }
 
-  logger.info(LogOrigin.Server, `Planning Center "${pinned.name}" resolved to the plan on ${planSourceName(plan)}`);
-
   const [planTimes, content] = await Promise.all([
     client.getPlanTimes(pinned.id, plan.id),
     client.getPlanContent(pinned.id, plan.id),
   ]);
+
+  /**
+   * Which of the plan's days this source names: the soonest service, or the soonest
+   * rehearsal, from the same day the plan itself was resolved against. A rehearsal
+   * that is not in the plan at all is worth refusing rather than quietly recalling
+   * the Sunday instead; a plan with no service day is left to the builder, which
+   * falls back to the only day it has.
+   */
+  const days = groupPlanTimesByDay(planTimes, config.rules.timezone);
+  const targetDay = pickPlanDay(days, source.day, from);
+  if (source.day === 'rehearsal' && !targetDay) {
+    throw new PcoError(
+      `"${source.name}": the plan on ${planSourceName(plan)} carries no rehearsal day. ` +
+        `It has times on ${days.map((day) => day.dateKey).join(', ') || 'no day at all'}.`,
+    );
+  }
+
+  logger.info(
+    LogOrigin.Server,
+    `Planning Center "${source.name}" resolved to the ${source.day} on ` +
+      `${targetDay?.label ?? planSourceName(plan)}`,
+  );
 
   const result = buildRundownFromPlan({
     plan,
@@ -324,6 +350,7 @@ export async function fetchPcoSource(
     items: content.items,
     itemTimes: content.itemTimes,
     rules: config.rules,
+    targetDate: targetDay?.dateKey,
     serviceTypeId: pinned.id,
   });
 

@@ -2,13 +2,15 @@ import { isOntimeBlock, isOntimeEvent, type PcoPinnedServiceType, type PcoRules 
 import { describe, expect, it } from 'vitest';
 
 import { defaultPcoRules } from '../pcoRules.js';
-import { buildRundownFromPlan, groupPlanTimesByDay } from '../pcoRundownBuilder.js';
-import type { PcoItem, PcoPlan, PcoServiceType } from '../pcoTypes.js';
+import { buildRundownFromPlan, groupPlanTimesByDay, type PcoPlanDay } from '../pcoRundownBuilder.js';
+import type { PcoItem, PcoPlan, PcoPlanTime, PcoServiceType } from '../pcoTypes.js';
 import {
-  findPinnedBySourceName,
+  findPcoSourceByName,
   findPlanBySourceName,
   knownItemsFromPlans,
   maskCredentialId,
+  pcoSourceNames,
+  pickPlanDay,
   planSheetItems,
   pinnedSourceNames,
   planSourceName,
@@ -313,18 +315,70 @@ describe('pinnedSourceNames', () => {
   });
 });
 
-describe('findPinnedBySourceName', () => {
+describe('pcoSourceNames', () => {
+  const pinned = (id: string, name: string, group: string | null = null): PcoPinnedServiceType => ({
+    id,
+    name,
+    group,
+  });
+
+  it('offers the service day and the rehearsal day of each pinned service type', () => {
+    const sources = pcoSourceNames([pinned('1', 'Central AM'), pinned('2', 'Central PM')]);
+    expect(sources.map((source) => source.name)).toEqual([
+      'Central AM',
+      'Central PM',
+      'Central AM rehearsal',
+      'Central PM rehearsal',
+    ]);
+  });
+
+  it('keeps every service ahead of every rehearsal, so existing recall positions do not move', () => {
+    // a Companion button pointing at Planning Center source 2 still means Central PM
+    const sources = pcoSourceNames([pinned('1', 'Central AM'), pinned('2', 'Central PM')]);
+    expect(sources.slice(0, 2).every((source) => source.day === 'service')).toBe(true);
+    expect(sources.slice(2).every((source) => source.day === 'rehearsal')).toBe(true);
+  });
+
+  it('carries the service type each name addresses', () => {
+    const sources = pcoSourceNames([pinned('1', 'Central AM'), pinned('2', 'Central PM')]);
+    expect(sources.map((source) => source.pinned.id)).toEqual(['1', '2', '1', '2']);
+  });
+
+  it('does not take a name a service type already answers to', () => {
+    // somebody has pinned a service type Planning Center calls "Central AM rehearsal"
+    const sources = pcoSourceNames([pinned('1', 'Central AM'), pinned('2', 'Central AM rehearsal')]);
+    expect(sources.map((source) => source.name)).toEqual([
+      'Central AM',
+      'Central AM rehearsal',
+      'Central AM (rehearsal)',
+      'Central AM rehearsal rehearsal',
+    ]);
+  });
+});
+
+describe('findPcoSourceByName', () => {
   const pinned: PcoPinnedServiceType[] = [
     { id: '156118', name: 'Central AM', group: 'Central' },
     { id: '158458', name: 'Central PM', group: 'Central' },
   ];
 
   it('finds the service type behind a source name', () => {
-    expect(findPinnedBySourceName(pinned, 'Central PM')?.id).toBe('158458');
+    expect(findPcoSourceByName(pinned, 'Central PM')?.pinned.id).toBe('158458');
+  });
+
+  it('takes the service day for a plain name', () => {
+    expect(findPcoSourceByName(pinned, 'Central AM')?.day).toBe('service');
+  });
+
+  it('takes the rehearsal day for a name that asks for one', () => {
+    const source = findPcoSourceByName(pinned, 'Central AM rehearsal');
+    expect(source?.pinned.id).toBe('156118');
+    expect(source?.day).toBe('rehearsal');
   });
 
   it('ignores case and surrounding whitespace, as a recall payload may carry either', () => {
-    expect(findPinnedBySourceName(pinned, ' central am ')?.id).toBe('156118');
+    expect(findPcoSourceByName(pinned, ' central am ')?.pinned.id).toBe('156118');
+    expect(findPcoSourceByName(pinned, ' CENTRAL AM REHEARSAL ')?.day).toBe('rehearsal');
   });
 
   it('finds a qualified duplicate by its qualified name', () => {
@@ -332,11 +386,79 @@ describe('findPinnedBySourceName', () => {
       { id: '1', name: 'Sunday AM', group: 'Central' },
       { id: '2', name: 'Sunday AM', group: 'North' },
     ];
-    expect(findPinnedBySourceName(shared, 'North Sunday AM')?.id).toBe('2');
+    expect(findPcoSourceByName(shared, 'North Sunday AM')?.pinned.id).toBe('2');
+    expect(findPcoSourceByName(shared, 'North Sunday AM rehearsal')?.pinned.id).toBe('2');
   });
 
   it('returns nothing for a service type which is not pinned', () => {
-    expect(findPinnedBySourceName(pinned, 'North AM')).toBeUndefined();
+    expect(findPcoSourceByName(pinned, 'North AM')).toBeUndefined();
+  });
+});
+
+describe('pickPlanDay', () => {
+  const times = (count: number) => Array.from({ length: count }, () => ({}) as PcoPlanTime);
+  const day = (dateKey: string, services: number, rehearsals: number, others = 0): PcoPlanDay => ({
+    dateKey,
+    label: dateKey,
+    times: times(services + rehearsals + others),
+    serviceTimes: times(services),
+    rehearsalTimes: times(rehearsals),
+    otherTimes: times(rehearsals + others),
+  });
+
+  // the shape of an ordinary plan: a midweek rehearsal and the Sunday it is for
+  const plan = [day('2026-12-03', 0, 6), day('2026-12-06', 2, 4)];
+
+  it('takes the day holding a service for a service source', () => {
+    expect(pickPlanDay(plan, 'service', '2026-12-01')?.dateKey).toBe('2026-12-06');
+  });
+
+  it('takes the midweek run for a rehearsal source', () => {
+    expect(pickPlanDay(plan, 'rehearsal', '2026-12-01')?.dateKey).toBe('2026-12-03');
+  });
+
+  it('does not offer the service day as a rehearsal, though it has rehearsal times of its own', () => {
+    // the Sunday's own production run belongs to the service, and comes with it
+    expect(pickPlanDay([day('2026-12-06', 2, 4)], 'rehearsal', '2026-12-01')).toBeUndefined();
+  });
+
+  it('passes over a day holding only staffing call times', () => {
+    // those overlap each other and the whole morning, and are not a run
+    const days = [day('2026-12-05', 0, 0, 3), day('2026-12-03', 0, 6)];
+    expect(pickPlanDay(days, 'rehearsal', '2026-12-01')?.dateKey).toBe('2026-12-03');
+  });
+
+  it('finds no rehearsal on a plan that carries only its Sunday', () => {
+    expect(pickPlanDay([day('2026-12-06', 2, 4)], 'rehearsal', '2026-12-01')).toBeUndefined();
+  });
+
+  describe('a plan carrying a whole season', () => {
+    // the 2026 Christmas Spectacular: weekly rehearsals from October, then three nights
+    const season = [
+      day('2026-10-21', 0, 5),
+      day('2026-11-25', 0, 5),
+      day('2026-12-09', 0, 5),
+      day('2026-12-11', 1, 4),
+      day('2026-12-12', 1, 4),
+      day('2026-12-13', 1, 4),
+    ];
+
+    it('takes the next rehearsal, not the one from October', () => {
+      expect(pickPlanDay(season, 'rehearsal', '2026-12-06')?.dateKey).toBe('2026-12-09');
+    });
+
+    it('takes the first night before the run opens', () => {
+      expect(pickPlanDay(season, 'service', '2026-12-06')?.dateKey).toBe('2026-12-11');
+    });
+
+    it('takes tonight on the night of the second performance', () => {
+      expect(pickPlanDay(season, 'service', '2026-12-12')?.dateKey).toBe('2026-12-12');
+    });
+
+    it('falls back to the most recent run once they are all past', () => {
+      expect(pickPlanDay(season, 'rehearsal', '2026-12-20')?.dateKey).toBe('2026-12-09');
+      expect(pickPlanDay(season, 'service', '2026-12-20')?.dateKey).toBe('2026-12-13');
+    });
   });
 });
 

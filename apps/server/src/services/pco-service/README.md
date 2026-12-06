@@ -294,22 +294,49 @@ The connector is a provider behind the rundown-source API, the same one that rec
 a worksheet tab from the linked Google Sheet, and both are listed at once. See
 `apps/spec/rundown-sources.md` for the commands.
 
-**One source per pinned service type**, named after the service type:
+**Two sources per pinned service type**, named after the service type and which of
+its plan's days is wanted:
 
 ```
 1  Central AM
 2  Central PM
+3  Central AM rehearsal
+4  Central PM rehearsal
 ```
 
 ```
-/ontime/loadsource/pco "Central AM"   # this Sunday's Central AM
-/ontime/loadsource/pco 1              # the same, by position
+/ontime/loadsource/pco "Central AM"             # this Sunday's Central AM
+/ontime/loadsource/pco 1                        # the same, by position
+/ontime/loadsource/pco "Central AM rehearsal"   # the midweek run that plan carries
 ```
+
+A plan is more than one morning, and the only choice a recall can express is the
+name it is given, so each service type contributes both of its days. The plain name
+takes a day holding a service; the rehearsal name takes a day holding a rehearsal
+and **no** service. A day carrying only staffing call times is neither, and a
+rehearsal name is **refused** when the plan has no such day, rather than quietly
+recalling the Sunday instead.
+
+The Sunday's own production run is not a rehearsal day: it belongs to the service
+and already comes with it.
+
+Of the days that match, **the soonest from today** — the same question the recall
+asks of the plans themselves, asked again inside the one it picked. An ordinary
+plan has one of each and the rule never shows, but a plan can carry a whole season:
+the 2026 Christmas Spectacular states nine weekly rehearsals from 21 October and
+then performances on 11, 12 and 13 December. Taking the first of each would recall
+an October rehearsal in December, and the opening night on the night of the second
+performance. Once every matching day is past, the last of them is used — the most
+recent run rather than the oldest.
+
+Every rehearsal is listed after every service rather than beside its own, so adding
+them left the existing positions where they were — a button pointing at Planning
+Center source 2 still means the second service type.
 
 Not one source per plan, which is what this used to be. A button labelled
 _Central AM_ still means the right thing next Sunday; a button holding `2026-08-23`
-is dead by Monday. Which plan it resolves to is decided when the recall runs: the
-soonest plan dated **today or later**.
+is dead by Monday. Which plan a name resolves to, and which of that plan's days, is
+decided when the recall runs: the soonest plan dated **today or later**.
 
 That boundary is the whole question on a Sunday morning, so it does not rely on
 PCO's `filter=future`, whose treatment of today's plan is undocumented. It queries
@@ -623,8 +650,10 @@ builder or any calling code.
 
 ## Not done yet
 
-- Choosing a day on a recall. The import page offers every day the plan touches,
-  services or rehearsal, but a recall still takes the first day with a service.
+- Reaching a day of a plan from a recall **before** it comes round. A recall takes
+  the soonest service or rehearsal from today, so on a run of three nights it gives
+  tonight's; it cannot be asked on the 11th for the 13th. The import page can reach
+  any day of the plan.
 - Editing hand-written pattern rules in the panel, and reordering rules.
 - A length for a timed heading. The plan states when the briefing starts and not
   how long it runs -- that is decided by whatever follows it -- so the row shows a

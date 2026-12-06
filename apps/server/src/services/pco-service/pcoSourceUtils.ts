@@ -361,12 +361,87 @@ export function pinnedSourceNames(pinned: PcoPinnedServiceType[]): string[] {
   });
 }
 
-/** Finds the pinned service type a source name addresses */
-export function findPinnedBySourceName(pinned: PcoPinnedServiceType[], name: string): PcoPinnedServiceType | undefined {
+/** which day of a plan a recall means */
+export type PcoSourceDay = 'service' | 'rehearsal';
+
+/** one recallable source: a pinned service type and which of its plan's days it takes */
+export type PcoSource = {
+  name: string;
+  pinned: PcoPinnedServiceType;
+  day: PcoSourceDay;
+};
+
+/**
+ * Every recallable Planning Center source: the service day of each pinned service
+ * type, and then the rehearsal day of each.
+ *
+ * Two per service type, because a plan is more than one morning and the only
+ * choice a recall can express is the name it is given. "Central AM" is the morning
+ * the services run; "Central AM rehearsal" is the midweek run the same plan
+ * carries, which a recall could not reach at all before.
+ *
+ * Every rehearsal comes after every service rather than beside its own, so adding
+ * them leaves the existing recall positions untouched -- a Companion button
+ * pointing at Planning Center source 2 still means the second service type.
+ *
+ * Still no date in either name. Which plan a name resolves to, and which of that
+ * plan's days, is decided at recall time, so the button survives the week.
+ */
+export function pcoSourceNames(pinned: PcoPinnedServiceType[]): PcoSource[] {
+  const serviceNames = pinnedSourceNames(pinned);
+  const taken = new Set(serviceNames.map((name) => name.toLowerCase()));
+
+  const services: PcoSource[] = serviceNames.map((name, index) => ({
+    name,
+    pinned: pinned[index],
+    day: 'service',
+  }));
+
+  const rehearsals: PcoSource[] = serviceNames.map((name, index) => {
+    // a service type named "... rehearsal" in Planning Center could hold the name first
+    const candidates = [`${name} rehearsal`, `${name} (rehearsal)`, `${name} rehearsal (${pinned[index].id})`];
+    const unique = candidates.find((candidate) => !taken.has(candidate.toLowerCase())) ?? candidates[2];
+    taken.add(unique.toLowerCase());
+    return { name: unique, pinned: pinned[index], day: 'rehearsal' };
+  });
+
+  return [...services, ...rehearsals];
+}
+
+/** Finds the pinned service type, and the day of its plan, that a source name addresses */
+export function findPcoSourceByName(pinned: PcoPinnedServiceType[], name: string): PcoSource | undefined {
   const target = name.trim().toLowerCase();
-  const names = pinnedSourceNames(pinned);
-  const index = names.findIndex((candidate) => candidate.toLowerCase() === target);
-  return index === -1 ? undefined : pinned[index];
+  return pcoSourceNames(pinned).find((source) => source.name.toLowerCase() === target);
+}
+
+/**
+ * The day of a plan a source means.
+ *
+ * `service` is a day that holds a service. `rehearsal` is a day that holds a
+ * rehearsal and no service -- a run of its own, and not the morning the run sheet
+ * belongs to. A day carrying only staffing call times is neither: those overlap
+ * each other and the whole morning, and are not a run.
+ *
+ * Of those, the soonest from `today`, which is the same question a recall asks of
+ * the plans themselves. It matters because a plan can carry a season: the 2026
+ * Christmas Spectacular states nine weekly rehearsals from October and then three
+ * performances, so the first rehearsal in it is two months stale by December and
+ * the first performance is the wrong one to recall on the night of the second.
+ *
+ * Everything already past falls back to the last of them, which is the most recent
+ * run rather than the oldest.
+ */
+export function pickPlanDay(days: PcoPlanDay[], day: PcoSourceDay, today: string): PcoPlanDay | undefined {
+  const matching = days.filter((candidate) =>
+    day === 'rehearsal'
+      ? candidate.serviceTimes.length === 0 && candidate.rehearsalTimes.length > 0
+      : candidate.serviceTimes.length > 0,
+  );
+  if (matching.length === 0) {
+    return undefined;
+  }
+  // grouping sorts by date, and a YYYY-MM-DD key compares as a date does
+  return matching.find((candidate) => candidate.dateKey >= today) ?? matching[matching.length - 1];
 }
 
 /**

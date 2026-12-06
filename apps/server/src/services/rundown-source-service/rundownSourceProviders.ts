@@ -55,11 +55,13 @@ const gsheetProvider: RundownSourceProviderApi = {
 };
 
 /**
- * Planning Center, one source per pinned service type.
+ * Planning Center, two sources per pinned service type: its service day and its
+ * rehearsal day.
  *
- * The name is the service type, not a plan date, and the plan is chosen at recall
- * time: "Central AM" keeps meaning the next Central AM service, so a button built
- * on it survives the week.
+ * The name is the service type and which day of its plan is wanted, never a plan
+ * date, and the plan itself is chosen at recall time: "Central AM" keeps meaning
+ * the next Central AM service and "Central AM rehearsal" the midweek run that
+ * plan carries, so a button built on either survives the week.
  */
 const pcoProvider: RundownSourceProviderApi = {
   id: 'pco',
