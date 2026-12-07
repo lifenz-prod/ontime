@@ -1,0 +1,55 @@
+/**
+ * Two lines above the transport: what is running, and what follows it.
+ *
+ * Kept to a label and a title on one line each, because the page they sit on is a
+ * phone screen that still has to hold the buttons underneath.
+ */
+.nowNext {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.375rem 0.5rem;
+  border-radius: 3px;
+  background-color: $gray-1250;
+  /* the running event wears the same green as the play button */
+  border-left: 3px solid $gray-1000;
+
+  &.accent {
+    border-left-color: $green-500;
+  }
+}
+
+.label {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: $gray-500;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1rem;
+  color: $ui-white;
+}
+
+.cue {
+  margin-right: 0.5rem;
+  color: $blue-500;
+}
+
+.empty {
+  color: $gray-500;
+}
