@@ -1,28 +1,17 @@
 import { memo, PropsWithChildren } from 'react';
 import { createPortal } from 'react-dom';
-import { IoArrowUp, IoContract, IoExpand, IoLockClosedOutline, IoSwapVertical } from 'react-icons/io5';
+import { IoArrowUp, IoContract, IoExpand, IoLockClosedOutline } from 'react-icons/io5';
 import { Link, useLocation } from 'react-router-dom';
-import {
-  Drawer,
-  DrawerBody,
-  DrawerCloseButton,
-  DrawerContent,
-  DrawerHeader,
-  DrawerOverlay,
-  useDisclosure,
-} from '@chakra-ui/react';
+import { Drawer, DrawerBody, DrawerCloseButton, DrawerContent, DrawerHeader, DrawerOverlay } from '@chakra-ui/react';
 import { useFullscreen } from '@mantine/hooks';
 
 import { isLocalhost } from '../../../externals';
 import { navigatorConstants } from '../../../viewerConfig';
 import { useElectronEvent } from '../../hooks/useElectronEvent';
 import useInfo from '../../hooks-query/useInfo';
-import { useClientStore } from '../../stores/clientStore';
-import { useViewOptionsStore } from '../../stores/viewOptions';
 import { isKeyEnter } from '../../utils/keyEvent';
 import { handleLinks, linkToOtherHost, openLink } from '../../utils/linkUtils';
 import { cx } from '../../utils/styleUtils';
-import { RenameClientModal } from '../client-modal/RenameClientModal';
 import CopyTag from '../copy-tag/CopyTag';
 
 import style from './NavigationMenu.module.scss';
@@ -35,17 +24,11 @@ interface NavigationMenuProps {
 function NavigationMenu(props: NavigationMenuProps) {
   const { isOpen, onClose } = props;
 
-  const id = useClientStore((store) => store.id);
-  const name = useClientStore((store) => store.name);
-
-  const { isOpen: isOpenRename, onOpen: onRenameOpen, onClose: onCloseRename } = useDisclosure();
   const { fullscreen, toggle } = useFullscreen();
-  const { mirror, toggleMirror } = useViewOptionsStore();
   const location = useLocation();
 
   return createPortal(
     <div id='navigation-menu-portal'>
-      <RenameClientModal id={id} name={name} isOpen={isOpenRename} onClose={onCloseRename} />
       <Drawer placement='left' onClose={onClose} isOpen={isOpen} variant='ontime' data-testid='navigation__menu'>
         <DrawerOverlay />
         <DrawerContent maxWidth='22rem'>
@@ -67,29 +50,17 @@ function NavigationMenu(props: NavigationMenuProps) {
                 Toggle Fullscreen
                 {fullscreen ? <IoContract /> : <IoExpand />}
               </div>
-              <div
-                className={cx([style.link, mirror && style.current])}
+              {/* a page of its own rather than a view, and the only way back to it once
+                  an import has sent somebody to the rundown. Renaming this client lives
+                  on the Network page of settings, beside the list it renames it in */}
+              <Link
+                to='/pco-import'
                 tabIndex={0}
-                role='button'
-                onClick={() => toggleMirror()}
-                onKeyDown={(event) => {
-                  isKeyEnter(event) && toggleMirror();
-                }}
+                className={cx([style.link, location.pathname === '/pco-import' && style.current])}
               >
-                Flip Screen
-                <IoSwapVertical />
-              </div>
-              <div
-                className={style.link}
-                tabIndex={0}
-                role='button'
-                onClick={onRenameOpen}
-                onKeyDown={(event) => {
-                  isKeyEnter(event) && onRenameOpen();
-                }}
-              >
-                Rename Client
-              </div>
+                <IoLockClosedOutline />
+                Planning Center Import
+              </Link>
             </div>
             <hr className={style.separator} />
             {/* the compact editor is the everyday one, the full editor is for when more detail is needed */}
@@ -116,16 +87,6 @@ function NavigationMenu(props: NavigationMenuProps) {
             >
               <IoLockClosedOutline />
               iPad Editor
-            </Link>
-            {/* a page of its own rather than a view, and the only way back to it once
-                an import has sent somebody to the rundown */}
-            <Link
-              to='/pco-import'
-              tabIndex={0}
-              className={`${style.link} ${location.pathname === '/pco-import' && style.current}`}
-            >
-              <IoLockClosedOutline />
-              Import from Planning Center
             </Link>
             <hr className={style.separator} />
             {navigatorConstants.map((route) => (
