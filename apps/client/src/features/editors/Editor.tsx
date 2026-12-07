@@ -9,6 +9,7 @@ import { useWindowTitle } from '../../common/hooks/useWindowTitle';
 import AppSettings from '../app-settings/AppSettings';
 import useAppSettingsNavigation from '../app-settings/useAppSettingsNavigation';
 import { EditorOverview } from '../overview/Overview';
+import PcoImportShortcut from '../pco-import/PcoImportShortcut';
 import PcoPlanWatch from '../pco-watch/PcoPlanWatch';
 
 import Finder from './finder/Finder';
@@ -66,6 +67,7 @@ export default function Editor() {
           icon={<IoApps />}
           onClick={onOpen}
         />
+        <PcoImportShortcut />
         <IconButton
           aria-label='Toggle settings'
           variant={isSettingsOpen ? 'ontime-subtle' : 'ontime-subtle-white'}

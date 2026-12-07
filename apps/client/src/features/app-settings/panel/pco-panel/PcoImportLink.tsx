@@ -12,11 +12,16 @@ import * as Panel from '../../panel-utils/PanelUtils';
  * sized for preferences. Settings keeps what is genuinely configuration: the
  * connection, the credentials, the pins and the defaults.
  */
-export default function PcoImportLink() {
+interface PcoImportLinkProps {
+  /** "Import a plan" reads right under a Planning Center heading and nowhere else */
+  title?: string;
+}
+
+export default function PcoImportLink({ title = 'Import a plan' }: PcoImportLinkProps) {
   return (
     <Panel.Card>
       <Panel.SubHeader>
-        Import a plan
+        {title}
         <Panel.InlineElements>
           <Button as={Link} to='/pco-import' variant='ontime-filled' size='sm' rightIcon={<IoOpenOutline />}>
             Open the import page

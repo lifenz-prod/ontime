@@ -13,6 +13,7 @@ import { getWorksheetNames, openPublicSheet, previewPublicRundown } from '../../
 import { maybeAxiosError } from '../../../../common/api/utils';
 import { validateExcelImport } from '../../../../common/utils/uploadUtils';
 import * as Panel from '../../panel-utils/PanelUtils';
+import PcoImportLink from '../pco-panel/PcoImportLink';
 
 import ImportMapForm from './import-map/ImportMapForm';
 import GSheetPublic from './GSheetPublic';
@@ -228,6 +229,11 @@ export default function SourcesPanel({ onClose }: SourcesPanelProps) {
       <Panel.Header>Import</Panel.Header>
       {showInput && (
         <>
+          {/* first, because a plan is where this fork's rundowns come from: the
+              sheet is the fallback for a week Planning Center has nothing for */}
+          <Panel.Section>
+            <PcoImportLink title='Import from Planning Center' />
+          </Panel.Section>
           <Panel.Section>
             <Panel.Card>
               <Panel.SubHeader>Import from Google Sheet</Panel.SubHeader>

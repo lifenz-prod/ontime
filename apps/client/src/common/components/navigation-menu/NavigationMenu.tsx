@@ -117,6 +117,16 @@ function NavigationMenu(props: NavigationMenuProps) {
               <IoLockClosedOutline />
               iPad Editor
             </Link>
+            {/* a page of its own rather than a view, and the only way back to it once
+                an import has sent somebody to the rundown */}
+            <Link
+              to='/pco-import'
+              tabIndex={0}
+              className={`${style.link} ${location.pathname === '/pco-import' && style.current}`}
+            >
+              <IoLockClosedOutline />
+              Import from Planning Center
+            </Link>
             <hr className={style.separator} />
             {navigatorConstants.map((route) => (
               <ClientLink key={route.url} to={route.url} current={location.pathname === `/${route.url}`}>

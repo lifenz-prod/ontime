@@ -1,7 +1,9 @@
 @use '../../theme/ontimeColours' as *;
 
+/** the main area of the editor frame around it, which owns the bar above */
 .page {
-  height: 100vh;
+  grid-area: main;
+  height: 100%;
   width: 100%;
   overflow: auto;
   background-color: $gray-1350;

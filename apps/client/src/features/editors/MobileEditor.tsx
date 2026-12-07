@@ -12,6 +12,7 @@ import AppSettings from '../app-settings/AppSettings';
 import useAppSettingsNavigation from '../app-settings/useAppSettingsNavigation';
 import { ExternalInput } from '../control/message/MessageControl';
 import { MobileEditorOverview } from '../overview/MobileOverview';
+import PcoImportShortcut from '../pco-import/PcoImportShortcut';
 import PcoPlanWatch from '../pco-watch/PcoPlanWatch';
 
 import rundownStyle from '../rundown/RundownExport.module.scss';
@@ -65,6 +66,7 @@ export default function MobileEditor() {
           icon={<IoApps />}
           onClick={onOpen}
         />
+        <PcoImportShortcut />
         <IconButton
           aria-label='Toggle settings'
           variant={isSettingsOpen ? 'ontime-subtle' : 'ontime-subtle-white'}
