@@ -294,6 +294,45 @@
   }
 }
 
+/**
+ * Ticking rows, and what ticking them is for.
+ *
+ * A plan arrives with a dozen songs that all want the same treatment, and setting
+ * them one at a time is a dozen passes down a table wider than the screen. The
+ * hint and the bar share one box of the same height, so ticking the first row does
+ * not shift the table under the cursor that ticked it.
+ */
+.selectHint,
+.selectionBar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  min-height: 2.75rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.selectHint {
+  color: $gray-500;
+  padding: 0 0.25rem;
+}
+
+.selectionBar {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid $blue-700;
+  border-radius: 3px;
+  background-color: $gray-1250;
+  color: $gray-300;
+}
+
+/** no padding on the right, so the tick sits against the title it belongs to */
+.tick {
+  width: 1%;
+  white-space: nowrap;
+  padding-right: 0;
+}
+
 .sheet {
   width: 100%;
   /**
@@ -328,6 +367,12 @@
 
   tr[data-inert='true'] td {
     opacity: 0.55;
+  }
+
+  /* lit enough to follow a run of ticked rows across a table this wide, and no
+     more: the controls on them have to stay readable */
+  tr[data-selected='true'] td {
+    background-color: rgb(43 90 188 / 18%); // $blue-700
   }
 
   /**

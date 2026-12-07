@@ -200,12 +200,34 @@ export default function PcoImport() {
     [saveRules],
   );
 
-  const changeItem = useCallback(
-    (title: string, effect: PcoRuleEffect) => {
-      if (!selected) {
+  /**
+   * One change, made to every title given.
+   *
+   * The whole set is folded into a single rules object and saved once, so ticking
+   * twenty rows and changing one control is one write rather than twenty: twenty
+   * would each re-read the plan behind them and the table would crawl.
+   *
+   * A transform rather than a finished effect, because each title is applied to
+   * what it already holds -- setting "hide timer" across a selection must not carry
+   * the first row's other choices onto the rest of them.
+   */
+  const changeItems = useCallback(
+    (titles: string[], apply: (effect: PcoRuleEffect) => PcoRuleEffect) => {
+      if (!selected || titles.length === 0) {
         return writeQueue.current;
       }
-      return writeRules((current) => withServiceTypeEffect(current, selected.serviceTypeId, title, effect));
+      return writeRules((current) =>
+        titles.reduce(
+          (rules, title) =>
+            withServiceTypeEffect(
+              rules,
+              selected.serviceTypeId,
+              title,
+              apply(serviceTypeEffectFor(rules, selected.serviceTypeId, title)),
+            ),
+          current,
+        ),
+      );
     },
     [selected, writeRules],
   );
@@ -237,7 +259,7 @@ export default function PcoImport() {
     }
   };
 
-  const resetItem = useCallback((title: string) => changeItem(title, {}), [changeItem]);
+  const resetItems = useCallback((titles: string[]) => changeItems(titles, () => ({})), [changeItems]);
 
   const isCustomised = useCallback(
     (title: string) => Boolean(rules && selected && hasServiceTypeEffect(rules, selected.serviceTypeId, title)),
@@ -460,8 +482,8 @@ export default function PcoImport() {
                   items={sheet.items}
                   isCustomised={isCustomised}
                   ownEffect={ownEffect}
-                  onChange={changeItem}
-                  onReset={resetItem}
+                  onChange={changeItems}
+                  onReset={resetItems}
                 />
               </>
             )}
