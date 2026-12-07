@@ -6,6 +6,8 @@ export type SettingsOption = {
   secondary?: Readonly<SettingsOption[]>;
   split?: boolean;
   highlight?: string;
+  /** a route to go to instead of a panel to show: the entry leaves settings behind */
+  to?: string;
 };
 
 const staticOptions = [
@@ -55,8 +57,19 @@ const staticOptions = [
     ],
   },
   {
+    /**
+     * The only entry here that leaves settings. Picking a plan is an operator's
+     * job, done against a run sheet minutes before a service, so it has a page of
+     * its own -- but this menu is where people look for anything Planning Center,
+     * and the page is otherwise a room with one door.
+     */
+    id: 'pco_import',
+    label: 'Planning Center Import',
+    to: '/pco-import',
+  },
+  {
     id: 'pco',
-    label: 'Planning Center',
+    label: 'Planning Center Settings',
     secondary: [
       { id: 'pco__import', label: 'Import from Planning Center' },
       { id: 'pco__defaults', label: 'Import defaults' },

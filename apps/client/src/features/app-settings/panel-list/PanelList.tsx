@@ -1,4 +1,5 @@
-import { Fragment } from 'react';
+import { Fragment, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Tooltip } from '@chakra-ui/react';
 
 import { isKeyEnter } from '../../../common/utils/keyEvent';
@@ -45,6 +46,19 @@ interface PanelListItemProps {
 function PanelListItem(props: PanelListItemProps) {
   const { panel, isSelected } = props;
   const { setLocation } = useAppSettingsNavigation();
+  const navigate = useNavigate();
+
+  /**
+   * An entry with a route of its own goes there instead of switching panel. The
+   * new location carries no settings param, so settings closes behind it.
+   */
+  const activate = useCallback(() => {
+    if (panel.to) {
+      navigate(panel.to);
+      return;
+    }
+    setLocation(panel.id as SettingsOptionId);
+  }, [navigate, panel.id, panel.to, setLocation]);
 
   const classes = cx([
     style.primary,
@@ -57,9 +71,9 @@ function PanelListItem(props: PanelListItemProps) {
     <Fragment key={panel.id}>
       <li
         key={panel.id}
-        onClick={() => setLocation(panel.id as SettingsOptionId)}
+        onClick={activate}
         onKeyDown={(event) => {
-          isKeyEnter(event) && setLocation(panel.id as SettingsOptionId);
+          isKeyEnter(event) && activate();
         }}
         className={classes}
         tabIndex={0}
