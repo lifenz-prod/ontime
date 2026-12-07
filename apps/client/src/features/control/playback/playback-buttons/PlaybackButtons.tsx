@@ -50,9 +50,6 @@ export default function PlaybackButtons(props: PlaybackButtonsProps) {
 
   return (
     <div className={style.buttonContainer}>
-      <TapButton disabled={disableGo} onClick={goModeAction} aspect='fill' className={style.go}>
-        {goModeText}
-      </TapButton>
       <div className={style.playbackContainer}>
         <TapButton onClick={setPlayback.start} disabled={disableStart} theme={Playback.Play} active={isPlaying}>
           <IoPlay />
@@ -62,18 +59,22 @@ export default function PlaybackButtons(props: PlaybackButtonsProps) {
           <IoPause />
         </TapButton>
       </div>
+      {/* stop sits under play and prev under pause, so each column holds one pair */}
       <div className={style.extra}>
-        <Tooltip label='Start the previous event' openDelay={tooltipDelayMid}>
-          <TapButton onClick={setPlayback.startPrevious} disabled={disablePrev} className={style.prev}>
-            PREV
-          </TapButton>
-        </Tooltip>
         <Tooltip label='Unload Event' openDelay={tooltipDelayMid}>
           <TapButton onClick={setPlayback.stop} disabled={disableStop} theme={Playback.Stop}>
             <IoStop />
           </TapButton>
         </Tooltip>
+        <Tooltip label='Start the previous event' openDelay={tooltipDelayMid}>
+          <TapButton onClick={setPlayback.startPrevious} disabled={disablePrev} className={style.prev}>
+            PREV
+          </TapButton>
+        </Tooltip>
       </div>
+      <TapButton disabled={disableGo} onClick={goModeAction} aspect='fill' className={style.go}>
+        {goModeText}
+      </TapButton>
     </div>
   );
 }

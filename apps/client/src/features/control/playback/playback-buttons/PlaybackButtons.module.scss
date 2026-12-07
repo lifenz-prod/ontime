@@ -1,9 +1,13 @@
+/**
+ * Go on the right, spanning both rows; the four transport keys in a block on the
+ * left -- play and pause above, stop and prev below.
+ */
 .buttonContainer {
   padding-top: $element-spacing;
   display: grid;
   grid-template-areas:
-          "go playback"
-          "go extra";
+          "playback go"
+          "extra go";
   grid-template-rows: repeat(2, 2rem);
   gap: $element-spacing;
 }

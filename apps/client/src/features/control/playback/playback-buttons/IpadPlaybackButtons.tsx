@@ -43,17 +43,17 @@ export default function IpadPlaybackButtons(props: IpadPlaybackButtonsProps) {
 
   return (
     <div className={style.buttonContainer}>
-      <TapButton disabled={disableGo} onClick={goModeAction} aspect='fill' className={style.go}>
-        {goModeText}
-      </TapButton>
       <div className={style.controls}>
-        <TapButton onClick={setPlayback.startPrevious} disabled={disablePrev} className={style.prev}>
-          PREV
-        </TapButton>
         <TapButton onClick={setPlayback.stop} disabled={disableStop} theme={Playback.Stop}>
           <IoStop />
         </TapButton>
+        <TapButton onClick={setPlayback.startPrevious} disabled={disablePrev} className={style.prev}>
+          PREV
+        </TapButton>
       </div>
+      <TapButton disabled={disableGo} onClick={goModeAction} aspect='fill' className={style.go}>
+        {goModeText}
+      </TapButton>
     </div>
   );
 }

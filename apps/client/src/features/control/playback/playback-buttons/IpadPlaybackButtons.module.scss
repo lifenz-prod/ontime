@@ -1,8 +1,9 @@
 .buttonContainer {
   padding-top: $element-spacing;
   display: grid;
+  /* go on the right, as on the full playback controls */
   grid-template-areas:
-          "go controls";
+          "controls go";
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 4rem;
   gap: $element-spacing;
