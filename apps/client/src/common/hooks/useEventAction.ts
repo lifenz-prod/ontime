@@ -49,7 +49,6 @@ export const useEventAction = () => {
     defaultPublic,
     linkPrevious,
     defaultTimeStrategy,
-    defaultDuration,
     defaultWarnTime,
     defaultDangerTime,
     defaultTimerType,
@@ -114,9 +113,9 @@ export const useEventAction = () => {
           linkPrevious: options?.linkPrevious ?? linkPrevious,
         };
 
-        // a cue added in place in the rundown (above or below another) takes no time:
-        // it starts where the previous cue ends and, by default, links to it,
-        // so the cue after it keeps its times.
+        // a new cue takes no time: it starts where the previous cue ends and, by default, links to it,
+        // so nothing after it moves. Any length would push the cues after it later, or have one
+        // locked to its end time start past that end and wrap round to the next day.
         // the server resolves the link and the times from the cue's position
         const isBlankCue =
           newEvent.timeStart === undefined && newEvent.timeEnd === undefined && newEvent.duration === undefined;
@@ -124,7 +123,7 @@ export const useEventAction = () => {
           applicationOptions.after || applicationOptions.before || applicationOptions.lastEventId,
         );
 
-        if (isBlankCue && hasPosition) {
+        if (isBlankCue) {
           newEvent.duration = 0;
         }
 
@@ -135,11 +134,6 @@ export const useEventAction = () => {
         // Override event with options from editor settings
         if (applicationOptions.defaultPublic) {
           newEvent.isPublic = true;
-        }
-
-        // with nothing to place it against (eg: the first cue in an empty rundown) we use the default duration
-        if (newEvent.duration === undefined && newEvent.timeEnd === undefined) {
-          newEvent.duration = parseUserTime(defaultDuration);
         }
 
         if (newEvent.timeDanger === undefined) {
@@ -188,7 +182,6 @@ export const useEventAction = () => {
     [
       _addEventMutation,
       defaultDangerTime,
-      defaultDuration,
       defaultEndAction,
       defaultPublic,
       defaultTimerType,

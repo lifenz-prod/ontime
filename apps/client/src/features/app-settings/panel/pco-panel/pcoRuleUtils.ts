@@ -7,7 +7,6 @@ import {
   type PcoTimerRule,
   EndAction,
   TimerType,
-  TimeStrategy,
 } from 'ontime-types';
 
 import { endActionLabels, endActionOptions } from '../../../../common/utils/endAction';
@@ -76,18 +75,21 @@ export function timingOf(effect: PcoRuleEffect): TimingChoice {
 /**
  * Sets the timing on an effect.
  *
- * `default` clears all three keys rather than writing the shipped values into the
+ * `default` clears the timing keys rather than writing the shipped values into the
  * rule, so an event with no opinion keeps following `defaultEffect` when that
  * changes.
+ *
+ * No time strategy is written: every imported event locks its duration whichever
+ * way it counts. One left behind by an older version is dropped on the way past.
  */
 export function applyTiming(effect: PcoRuleEffect, choice: TimingChoice): PcoRuleEffect {
   const { timerType: _timerType, countToEnd: _countToEnd, timeStrategy: _timeStrategy, ...rest } = effect;
 
   if (choice === 'count-to-end') {
-    return { ...rest, timerType: TimerType.CountDown, countToEnd: true, timeStrategy: TimeStrategy.LockEnd };
+    return { ...rest, timerType: TimerType.CountDown, countToEnd: true };
   }
   if (choice === 'fixed-duration') {
-    return { ...rest, timerType: TimerType.CountDown, countToEnd: false, timeStrategy: TimeStrategy.LockDuration };
+    return { ...rest, timerType: TimerType.CountDown, countToEnd: false };
   }
   return rest;
 }

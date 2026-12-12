@@ -129,6 +129,8 @@ describe('anchorInsertedEvent()', () => {
   it('places a cue inserted before the first event at its start, unlinked', () => {
     const result = anchorInsertedEvent({ duration: 0, linkStart: 'true' }, 0, rundown);
     expect(result.linkStart).toBeNull();
+    // placed against the event it lands above, rather than at midnight
+    expect(result).toMatchObject({ timeStart: 1000, timeEnd: 1000, duration: 0 });
 
     const unlinked = anchorInsertedEvent({ duration: 0 }, 0, rundown);
     expect(unlinked).toMatchObject({ timeStart: 1000, timeEnd: 1000 });

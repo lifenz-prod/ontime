@@ -57,6 +57,7 @@ import { playbackBlocksRecall } from '../rundown-source-service/rundownSourceUti
 
 import { PcoClient, PcoError, type PcoCredentials } from './PcoClient.js';
 import { diffPlanTimes, keyRundown, planTimesOf } from './pcoPlanDiff.js';
+import { previewPlanTimes } from './pcoPlanPreview.js';
 import { clearStoredCredentials, readStoredCredentials, writeStoredCredentials } from './pcoCredentialsFile.js';
 import type { PcoItem, PcoItemTime, PcoPlan, PcoPlanTime, PcoServiceType } from './pcoTypes.js';
 import { ensurePcoRulesFile, readPcoRules } from './pcoRulesFile.js';
@@ -745,6 +746,7 @@ const notWatching: PcoPlanChanges = {
   planId: null,
   checkedAt: null,
   times: [],
+  moves: [],
   added: [],
   removed: [],
   skipped: 0,
@@ -846,6 +848,7 @@ async function readPlanChanges(link: PcoPlanLink): Promise<PcoPlanChanges> {
       planId: link.planId,
       checkedAt: new Date().toISOString(),
       times,
+      moves: previewPlanTimes(current, times),
       added: diff.added,
       removed: diff.removed,
       skipped: passed.size,
@@ -860,6 +863,7 @@ async function readPlanChanges(link: PcoPlanLink): Promise<PcoPlanChanges> {
       planId: link.planId,
       checkedAt: planWatch?.changes.checkedAt ?? null,
       times: [],
+      moves: [],
       added: [],
       removed: [],
       skipped: 0,

@@ -5,6 +5,8 @@ import { millisToString, removeLeadingZero, removeSeconds } from 'ontime-utils';
 
 import { usePcoPlanChanges, usePcoPlanChangesMutation } from '../../common/hooks-query/usePco';
 
+import PcoPlanPreview from './PcoPlanPreview';
+
 import styles from './PcoPlanWatch.module.scss';
 
 /**
@@ -76,6 +78,7 @@ export default function PcoPlanWatch({ className }: { className?: string }) {
   const { data } = usePcoPlanChanges();
   const { isPending, applyChanges } = usePcoPlanChangesMutation();
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [isPreviewOpen, setPreviewOpen] = useState(false);
 
   // nothing to watch, nothing has moved, or the connector is not answering --
   // none of which is worth a bar across the top of a running show
@@ -94,6 +97,14 @@ export default function PcoPlanWatch({ className }: { className?: string }) {
   }
 
   const hasTimes = data.times.length > 0;
+  const applyLabel = hasTimes ? `Update ${countOf(data.times.length, 'time', 'times')}` : 'Got it';
+
+  // either way this takes the plan as it now stands, so the same change is not offered twice
+  const apply = async () => {
+    await applyChanges();
+    setPreviewOpen(false);
+    setDismissed(signature);
+  };
 
   return (
     <div className={`${styles.banner} ${className ?? ''}`} data-testid='pco-plan-watch'>
@@ -109,19 +120,21 @@ export default function PcoPlanWatch({ className }: { className?: string }) {
         <Button variant='ontime-ghosted-white' size='sm' onClick={() => setDismissed(signature)}>
           Not now
         </Button>
-        {/* either way this takes the plan as it now stands, so the same change is not offered twice */}
-        <Button
-          variant='ontime-filled'
-          size='sm'
-          isLoading={isPending}
-          onClick={async () => {
-            await applyChanges();
-            setDismissed(signature);
-          }}
-        >
-          {hasTimes ? `Update ${countOf(data.times.length, 'time', 'times')}` : 'Got it'}
+        <Button variant='ontime-subtle-white' size='sm' onClick={() => setPreviewOpen(true)}>
+          Preview
+        </Button>
+        <Button variant='ontime-filled' size='sm' isLoading={isPending} onClick={apply}>
+          {applyLabel}
         </Button>
       </div>
+      <PcoPlanPreview
+        changes={data}
+        isOpen={isPreviewOpen}
+        isPending={isPending}
+        applyLabel={applyLabel}
+        onApply={apply}
+        onClose={() => setPreviewOpen(false)}
+      />
     </div>
   );
 }

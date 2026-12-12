@@ -40,7 +40,6 @@
   "defaultEffect": {
     "timerType": "count-down",
     "countToEnd": true,
-    "timeStrategy": "lock-end",
     "endAction": "none",
     "isPublic": true
   },
@@ -52,8 +51,7 @@
       "effect": {
         "title": "Message - LINK",
         "timerType": "count-down",
-        "countToEnd": false,
-        "timeStrategy": "lock-duration"
+        "countToEnd": false
       }
     },
     {
@@ -61,8 +59,7 @@
       "match": { "titleMatch": "^\\s*(message|sermon)\\b" },
       "effect": {
         "timerType": "count-down",
-        "countToEnd": false,
-        "timeStrategy": "lock-duration"
+        "countToEnd": false
       }
     }
   ],

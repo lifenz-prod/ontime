@@ -96,6 +96,7 @@ export type {
   PcoSplitRule,
   PcoStatus,
   PcoTimeChange,
+  PcoTimeMove,
   PcoTimerRule,
 } from './definitions/core/Pco.type.js';
 export type { QlabState, QlabSettings } from './definitions/core/Qlab.type.js';

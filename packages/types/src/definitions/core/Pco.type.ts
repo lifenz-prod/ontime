@@ -37,6 +37,11 @@ export type PcoRuleEffect = {
   timerType?: TimerType;
   /** Ontime's "Countdown to Time" - the event counts down to a wall clock time */
   countToEnd?: boolean;
+  /**
+   * Not read. Every imported event locks its duration, so lengthening one cue moves
+   * the cues after it rather than shortening them. Kept so rules files that still
+   * carry it go on loading.
+   */
   timeStrategy?: TimeStrategy;
   endAction?: EndAction;
   colour?: string;
@@ -688,6 +693,24 @@ export type PcoTimeChange = {
   to: { timeStart: number; timeEnd: number; duration: number };
 };
 
+/** One rundown entry as accepting the plan's times would leave it */
+export type PcoTimeMove = {
+  id: string;
+  cue: string;
+  title: string;
+  /** title of the block the entry sits under, empty above the first block */
+  section: string;
+  /** midnight-relative ms, as the rundown holds them now */
+  from: { timeStart: number; timeEnd: number; duration: number };
+  /** midnight-relative ms, as the rundown would hold them after the update */
+  to: { timeStart: number; timeEnd: number; duration: number };
+  /**
+   * `plan` when Planning Center changed this item itself, `follows` when it only
+   * moves because it is linked to one that did
+   */
+  why: 'plan' | 'follows';
+};
+
 /**
  * What a fresh read of the linked plan found.
  *
@@ -701,6 +724,11 @@ export type PcoPlanChanges = {
   /** ISO timestamp of the last successful read, null before the first one */
   checkedAt: string | null;
   times: PcoTimeChange[];
+  /**
+   * Every entry applying `times` would move, in rundown order: the ones the plan
+   * changed and the ones linked after them that move with them
+   */
+  moves: PcoTimeMove[];
   /** titles of run sheet items the plan has that the rundown does not */
   added: string[];
   /** titles of imported entries the plan no longer has */

@@ -10,7 +10,6 @@
 
 import {
   EndAction,
-  TimeStrategy,
   TimerType,
   type PcoFollowOnRule,
   type PcoItemType,
@@ -125,7 +124,6 @@ export const defaultPcoRules: PcoRules = {
   defaultEffect: {
     timerType: TimerType.CountDown,
     countToEnd: true,
-    timeStrategy: TimeStrategy.LockEnd,
     endAction: EndAction.None,
     isPublic: true,
   },
@@ -145,7 +143,6 @@ export const defaultPcoRules: PcoRules = {
         title: 'Message - LINK',
         timerType: TimerType.CountDown,
         countToEnd: false,
-        timeStrategy: TimeStrategy.LockDuration,
       },
     },
     {
@@ -156,7 +153,6 @@ export const defaultPcoRules: PcoRules = {
       effect: {
         timerType: TimerType.CountDown,
         countToEnd: false,
-        timeStrategy: TimeStrategy.LockDuration,
       },
     },
   ],

@@ -269,9 +269,15 @@ function spanHolds(outer: TimeSpan, inner: TimeSpan): boolean {
  * The rehearsal times of a day, as steps in clock order.
  *
  * A rundown is linear and a morning is not: the band and the vocalists rehearse in
- * different rooms at the same time. The first of any overlapping set keeps the row
- * and the rest are recorded in its note, so the clock stays true and nothing is
- * silently lost.
+ * different rooms at the same time. Times that start together are running
+ * alongside each other: the first keeps the row and the rest are recorded in its
+ * note, so the clock stays true and nothing is silently lost.
+ *
+ * Only a shared start makes two times parallel. A time that starts while another is
+ * still running by its stated length is the next step, not a second room: the team
+ * keeps the start times right and types the lengths separately, and the lengths
+ * routinely miss. "CHOIR - Call Time" at 19:00 inside a 18:55-19:05 song is a cue of
+ * its own, and the song is cut short to meet it (see `runEnds`).
  *
  * A time holding two or more others inside it is the session rather than a step of
  * it -- a plan routinely opens the evening with "*REHEARSAL REMINDER* 18:30-20:00"
@@ -279,9 +285,8 @@ function spanHolds(outer: TimeSpan, inner: TimeSpan): boolean {
  * real step as an overlap and leave the rehearsal as one 90 minute entry under the
  * reminder's name. It takes no row; its name is noted on the first step inside it.
  *
- * Gaps are left alone. A plan that says the sync ends at 06:25 and the call time
- * starts at 06:30 means it, and the entries either side of that gap simply do not
- * link to each other.
+ * The stated ends are kept on the steps, but only the last step of a rehearsal day
+ * reads its own: every other step ends where the next one starts.
  */
 export function rehearsalSteps(times: PcoPlanTime[], timezone: string): DerivedStep[] {
   const spans: TimeSpan[] = [...times]
@@ -303,9 +308,9 @@ export function rehearsalSteps(times: PcoPlanTime[], timezone: string): DerivedS
       continue;
     }
 
-    // a step still running when this one starts is running alongside it
+    // a step that started at the same moment is running alongside this one
     const running = steps.at(-1);
-    if (running && running.end !== null && span.start < running.end) {
+    if (running && span.start === running.start) {
       running.note = running.note ? `${running.note}\n${span.title}` : span.title;
       continue;
     }
@@ -329,6 +334,42 @@ export function rehearsalSteps(times: PcoPlanTime[], timezone: string): DerivedS
   }
 
   return steps;
+}
+
+/**
+ * Where each step of a production run ends: where the next step that takes a row
+ * starts.
+ *
+ * The start is the time that matters. The team keeps the start times right, and the
+ * lengths are typed separately and routinely miss the next start -- the sync booked
+ * for ten minutes at 06:15 with the call time at 06:30 -- which left gaps in the
+ * rundown, and an entry booked past the next start overlapped it. So a step's own
+ * length is not read: it runs until the next one starts, and the run has no gaps.
+ *
+ * A step left out of the rundown, or made a block, takes no time, and the step above
+ * runs over where it was. The last step ends at `handOver`, the run sheet's first
+ * item on a Sunday; a rehearsal day has nothing after it, so there the last step
+ * keeps the end the plan gave it, which is `null` when it gave none.
+ */
+export function runEnds(
+  steps: { start: number; end: number | null; takesTime: boolean }[],
+  handOver: number | null,
+): (number | null)[] {
+  const ends: (number | null)[] = steps.map(() => null);
+  let next = handOver;
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index];
+    ends[index] = next ?? step.end;
+    if (step.takesTime) {
+      next = step.start;
+    }
+  }
+  return ends;
+}
+
+/** whether a step with this effect becomes a timed entry, rather than a block or nothing */
+export function takesTime(effect: PcoRuleEffect): boolean {
+  return effect.importAs !== 'omit' && effect.importAs !== 'block';
 }
 
 /* -------------------------------------------------------------------------- */
@@ -491,7 +532,7 @@ function applyEffect(event: OntimeEvent, effect: PcoRuleEffect): OntimeEvent {
   if (effect.title !== undefined) next.title = effect.title;
   if (effect.timerType !== undefined) next.timerType = effect.timerType as TimerType;
   if (effect.countToEnd !== undefined) next.countToEnd = effect.countToEnd;
-  if (effect.timeStrategy !== undefined) next.timeStrategy = effect.timeStrategy as TimeStrategy;
+  // `effect.timeStrategy` is not read: every imported event locks its duration, see `makeEvent`
   if (effect.endAction !== undefined) next.endAction = effect.endAction;
   if (effect.colour !== undefined) next.colour = effect.colour;
   if (effect.isPublic !== undefined) next.isPublic = effect.isPublic;
@@ -504,6 +545,19 @@ function applyEffect(event: OntimeEvent, effect: PcoRuleEffect): OntimeEvent {
 /** an entry with the time of day it was placed at, which is what orders a section */
 type Positioned = { sortKey: number; entry: OntimeRundownEntry };
 
+/**
+ * Every event an import makes locks its duration, whatever a rule says.
+ *
+ * The rundown is a chain of links, so when somebody lengthens one cue the cue after
+ * it starts later. Locking the end would have that cue absorb the change -- shorter
+ * by the same amount, and once the change is longer than the cue, a start past its
+ * own end that wraps it round to the next day. Locking the duration moves the rest
+ * of the chain instead, each cue keeping the length the plan gave it, which is also
+ * how Planning Center itself lays out a run sheet when an item's length changes.
+ *
+ * Whether a cue counts down to a wall clock time is `countToEnd`, which is separate
+ * and still follows the rules.
+ */
 function makeEvent(args: {
   title: string;
   note: string;
@@ -525,7 +579,7 @@ function makeEvent(args: {
     timeEnd: wrapTimeOfDay(timeStart + args.duration),
     importedFrom: args.source,
   };
-  return applyEffect(base, args.effect);
+  return { ...applyEffect(base, args.effect), timeStrategy: TimeStrategy.LockDuration };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -715,18 +769,24 @@ function buildRehearsalDay(args: {
 
   const entries: OntimeRundownEntry[] = [];
 
+  // a rehearsal step takes the same per-row choices as a run sheet item
+  const effects = steps.map((step) => resolveDerivedEffect(step.title, rules));
+  /**
+   * Each step runs until the next one starts. The last has nothing after it -- no
+   * run sheet to hand over to, as there is on a Sunday -- so it keeps the end the
+   * plan gave it, and one the plan gave no end is reported rather than guessed at.
+   */
+  const ends = runEnds(
+    steps.map((step, index) => ({ start: step.start, end: step.end, takesTime: takesTime(effects[index]) })),
+    null,
+  );
+
   for (let index = 0; index < steps.length; index++) {
     const step = steps[index];
-    /**
-     * A step the plan gave no end to runs until the next one starts. The last step
-     * of a rehearsal has nothing after it to end against -- no run sheet to hand
-     * over to, as there is on a Sunday -- so it is reported rather than guessed at.
-     */
-    const end = step.end ?? steps[index + 1]?.start ?? null;
+    const end = ends[index];
     const duration = end === null ? 0 : Math.max(0, end - step.start);
 
-    // a rehearsal step takes the same per-row choices as a run sheet item
-    const effect = resolveDerivedEffect(step.title, rules);
+    const effect = effects[index];
     if (effect.importAs === 'omit') {
       continue;
     }
@@ -758,7 +818,6 @@ function buildRehearsalDay(args: {
       if (holding) {
         entry.timerType = TimerType.CountDown;
         entry.countToEnd = false;
-        entry.timeStrategy = TimeStrategy.LockDuration;
       } else if (entry.countToEnd === false) {
         holding = true;
       }
@@ -1262,28 +1321,32 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
     const serviceSection = allPositioned.slice(preEndIndex + 1);
 
     /* --- the production run becomes entries ----------------------------------
-     * Each step runs until the plan says it ends, and a step the plan only gave a
-     * start to runs until whatever happens next -- the last of them handing over to
-     * the run sheet's own first item. So the briefing is five minutes because the
-     * broadcast brief follows it, and the broadcast brief is ten because the prayer
-     * meeting back-times to 8:20.
+     * Each step runs until the next one starts, whatever length the plan booked it
+     * for, and the last of them hands over to the run sheet's own first item (see
+     * `runEnds`). So the sync runs to the 06:30 call time, the briefing is five
+     * minutes because the broadcast brief follows it, and the broadcast brief is ten
+     * because the prayer meeting back-times to 8:20.
      */
 
     const derivedEntries: Positioned[] = [];
     const runHandsOverAt = preSection.length > 0 ? preSection[0].sortKey : preStartOfDay;
 
+    // a production step takes the same per-row choices as a run sheet item
+    const stepEffects = derivedSteps.map((step) => resolveDerivedEffect(step.title, rules));
+    const stepEnds = runEnds(
+      derivedSteps.map((step, index) => ({
+        start: step.start,
+        end: step.end,
+        takesTime: takesTime(stepEffects[index]),
+      })),
+      runHandsOverAt,
+    );
+
     for (let index = 0; index < derivedSteps.length; index++) {
       const step = derivedSteps[index];
-      /**
-       * The end is taken before anything is dropped, so leaving a step out removes a
-       * row and leaves a gap rather than stretching the one above it over the hole.
-       */
-      const nextStart = derivedSteps[index + 1]?.start ?? runHandsOverAt;
-      const end = step.end ?? nextStart;
-      const duration = Math.max(0, end - step.start);
+      const duration = Math.max(0, (stepEnds[index] ?? step.start) - step.start);
 
-      // a production step takes the same per-row choices as a run sheet item
-      const effect = resolveDerivedEffect(step.title, rules);
+      const effect = stepEffects[index];
       if (effect.importAs === 'omit') {
         continue;
       }
@@ -1315,10 +1378,11 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
     /**
      * The lead-in is the one entry of the morning still stated rather than read:
      * powering the building on is not something Planning Center records. It ends
-     * where the first derived step starts, so it moves when the plan moves.
+     * where the first step that takes a row starts, so it moves when the plan moves.
      */
     if (rules.leadIn && derivedSteps.length > 0) {
-      const start = derivedSteps[0].start - rules.leadIn.duration;
+      const firstStep = derivedSteps.find((_, index) => takesTime(stepEffects[index])) ?? derivedSteps[0];
+      const start = firstStep.start - rules.leadIn.duration;
       const effect = { ...resolveDerivedEffect(rules.leadIn.title, rules), ...rules.leadIn.effect };
 
       if (effect.importAs !== 'omit') {
@@ -1403,7 +1467,6 @@ export function buildRundownFromPlan(input: PcoBuildInput): PcoBuildResult {
           if (holding) {
             entry.timerType = TimerType.CountDown;
             entry.countToEnd = false;
-            entry.timeStrategy = TimeStrategy.LockDuration;
           } else if (entry.countToEnd === false) {
             holding = true;
           }

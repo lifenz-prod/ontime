@@ -41,6 +41,8 @@ function getNextEvent(fromIndex: number, rundown: OntimeRundown): OntimeEvent | 
  * - a linked event starts at the previous event's end, and links to that event by id
  * - an unlinked event without a start of its own starts at the previous event's end
  *   (or at the next event's start, when there is nothing before it)
+ * - a linked event with nothing before it (inserted above the first event) is unlinked,
+ *   and placed as an unlinked one would be
  * - when no end was given, the end follows from the start and duration
  *   so a zero duration cue inserted between two events leaves the next event where it is
  *   regardless of the time strategy
@@ -54,21 +56,21 @@ export function anchorInsertedEvent<T extends Partial<OntimeEvent>>(
   const patch = { ...eventData };
   const previous = getLink(atIndex, rundown);
 
-  if (patch.linkStart) {
-    if (!previous) {
-      patch.linkStart = null;
-      return patch;
-    }
+  if (patch.linkStart && previous) {
     patch.linkStart = previous.id;
     patch.timeStart = previous.timeEnd;
-  } else if (patch.timeStart === undefined) {
+  } else {
+    if (patch.linkStart) {
+      patch.linkStart = null;
+    }
+    if (patch.timeStart !== undefined) {
+      return patch;
+    }
     const anchor = previous?.timeEnd ?? getNextEvent(atIndex, rundown)?.timeStart;
     if (anchor === undefined) {
       return patch;
     }
     patch.timeStart = anchor;
-  } else {
-    return patch;
   }
 
   if (patch.timeEnd === undefined) {

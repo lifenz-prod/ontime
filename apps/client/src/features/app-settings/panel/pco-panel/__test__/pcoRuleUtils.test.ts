@@ -82,7 +82,6 @@ describe('timingOf and applyTiming', () => {
     expect(applyTiming({}, 'fixed-duration')).toEqual({
       timerType: TimerType.CountDown,
       countToEnd: false,
-      timeStrategy: TimeStrategy.LockDuration,
     });
   });
 
@@ -90,8 +89,13 @@ describe('timingOf and applyTiming', () => {
     expect(applyTiming({}, 'count-to-end')).toEqual({
       timerType: TimerType.CountDown,
       countToEnd: true,
-      timeStrategy: TimeStrategy.LockEnd,
     });
+  });
+
+  it('drops a time strategy an older version wrote, since every import locks duration', () => {
+    const old = { countToEnd: true, timeStrategy: TimeStrategy.LockEnd };
+    expect(applyTiming(old, 'count-to-end')).not.toHaveProperty('timeStrategy');
+    expect(applyTiming(old, 'default')).toEqual({});
   });
 
   it('clears the timing keys rather than writing the shipped values into the rule', () => {

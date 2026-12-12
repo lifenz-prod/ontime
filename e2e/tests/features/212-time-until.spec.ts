@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * A cue added in place takes no time (it starts where the previous one ends), so only the first
- * event gets the default 10 minutes. Give the rest the same, so each starts 10 minutes after the last.
+ * A new cue takes no time (it starts where the previous one ends, or at midnight in an empty
+ * rundown). Give each 10 minutes, so each starts 10 minutes after the last.
  */
 async function spaceEventsTenMinutesApart(page: Page) {
-  for (const entry of ['entry-2', 'entry-3', 'entry-4']) {
+  for (const entry of ['entry-1', 'entry-2', 'entry-3', 'entry-4']) {
     const duration = page.getByTestId(entry).getByTestId('time-input-duration');
     await duration.click();
     await duration.fill('10m');

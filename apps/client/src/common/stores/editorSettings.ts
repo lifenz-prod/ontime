@@ -5,7 +5,6 @@ import { create } from 'zustand';
 import { booleanFromLocalStorage } from '../utils/localStorage';
 
 type EditorSettingsStore = {
-  defaultDuration: string;
   linkPrevious: boolean;
   defaultTimeStrategy: TimeStrategy;
   defaultWarnTime: string;
@@ -13,7 +12,6 @@ type EditorSettingsStore = {
   defaultPublic: boolean;
   defaultTimerType: TimerType;
   defaultEndAction: EndAction;
-  setDefaultDuration: (defaultDuration: string) => void;
   setLinkPrevious: (linkPrevious: boolean) => void;
   setTimeStrategy: (timeStrategy: TimeStrategy) => void;
   setWarnTime: (warnTime: string) => void;
@@ -24,7 +22,6 @@ type EditorSettingsStore = {
 };
 
 export const editorSettingsDefaults = {
-  duration: '00:10:00',
   linkPrevious: true,
   timeStrategy: TimeStrategy.LockDuration,
   warnTime: '00:02:00', // 120000 same as backend
@@ -35,7 +32,6 @@ export const editorSettingsDefaults = {
 };
 
 enum EditorSettingsKeys {
-  DefaultDuration = 'ontime-default-duration',
   LinkPrevious = 'ontime-link-previous',
   DefaultTimeStrategy = 'ontime-time-strategy',
   DefaultWarnTime = 'ontime-default-warn-time',
@@ -47,7 +43,6 @@ enum EditorSettingsKeys {
 
 export const useEditorSettings = create<EditorSettingsStore>((set) => {
   return {
-    defaultDuration: localStorage.getItem(EditorSettingsKeys.DefaultDuration) ?? editorSettingsDefaults.duration,
     linkPrevious: booleanFromLocalStorage(EditorSettingsKeys.LinkPrevious, editorSettingsDefaults.linkPrevious),
     defaultTimeStrategy: validateTimeStrategy(
       localStorage.getItem(EditorSettingsKeys.DefaultTimeStrategy),
@@ -64,12 +59,6 @@ export const useEditorSettings = create<EditorSettingsStore>((set) => {
       localStorage.getItem(EditorSettingsKeys.DefaultEndAction),
       editorSettingsDefaults.endAction,
     ),
-
-    setDefaultDuration: (defaultDuration) =>
-      set(() => {
-        localStorage.setItem(EditorSettingsKeys.DefaultDuration, String(defaultDuration));
-        return { defaultDuration };
-      }),
 
     setLinkPrevious: (linkPrevious) =>
       set(() => {

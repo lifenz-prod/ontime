@@ -27,6 +27,7 @@ import {
   planSectionFolds,
   toLeadingCapitals,
   rehearsalSteps,
+  runEnds,
   resolveEffectFor,
   scopeRulesToServiceType,
   titleWithoutTime,
@@ -467,6 +468,23 @@ function dispositionFromImportAs(importAs: PcoRuleEffect['importAs']): PcoItemDi
   return 'event';
 }
 
+/** whether a row of the production run becomes a timed entry, rather than a block or nothing */
+function rowTakesTime(row: PcoPlanSheetItem): boolean {
+  return row.disposition !== 'ignored' && row.disposition !== 'block';
+}
+
+/** Gives each row of a production run, in clock order, the length the build gives it */
+function timeRun(steps: { row: PcoPlanSheetItem; start: number; end: number | null }[], handOver: number | null) {
+  const ends = runEnds(
+    steps.map((step) => ({ start: step.start, end: step.end, takesTime: rowTakesTime(step.row) })),
+    handOver,
+  );
+  steps.forEach((step, index) => {
+    const end = ends[index];
+    step.row.duration = end === null ? 0 : Math.max(0, end - step.start);
+  });
+}
+
 export function planSheetItems(
   items: PcoItem[],
   rules: PcoRules,
@@ -515,30 +533,14 @@ export function planSheetItems(
 
   const steps = day && scoped.deriveRehearsalTimes ? rehearsalSteps(day.rehearsalTimes, scoped.timezone) : [];
 
-  // the lead-in opens the Sunday; a rehearsal is listed as the plan states it and no more
-  if (scoped.leadIn && steps.length > 0 && !isRehearsalDay) {
-    const title = scoped.leadIn.title;
-    rows.push({
-      id: 'lead-in',
-      source: 'lead-in',
-      title,
-      sourceTitle: title,
-      itemType: 'item',
-      servicePosition: 'pre',
-      duration: scoped.leadIn.duration,
-      startsAt: steps[0].start - scoped.leadIn.duration,
-      alongside: null,
-      ...resolve(title, 'item', 'pre'),
-    });
-  }
-
   /**
    * The production run, whose rows are placed by the plan rather than by the run
-   * sheet's own clock. A step the plan gave no end to runs until whatever happens
-   * next -- and the last of them until the run sheet's first item, which is not known
-   * until every length below is in. So they are collected here and timed at the end.
+   * sheet's own clock. Each step runs until the next one starts -- and the last of
+   * them until the run sheet's first item, which is not known until every length
+   * below is in. So they are collected here and timed at the end.
    */
   const derived: { row: PcoPlanSheetItem; start: number; end: number | null }[] = [];
+  const stepRows: PcoPlanSheetItem[] = [];
 
   for (const step of steps) {
     const row: PcoPlanSheetItem = {
@@ -553,21 +555,37 @@ export function planSheetItems(
       alongside: step.note || null,
       ...resolve(step.title, 'item', 'pre'),
     };
-    rows.push(row);
+    stepRows.push(row);
     derived.push({ row, start: step.start, end: step.end });
   }
 
+  // the lead-in opens the Sunday, ending where the first step that takes a row starts;
+  // a rehearsal is listed as the plan states it and no more
+  const firstTimed = derived.find((step) => rowTakesTime(step.row)) ?? derived[0];
+  if (scoped.leadIn && firstTimed && !isRehearsalDay) {
+    const title = scoped.leadIn.title;
+    rows.push({
+      id: 'lead-in',
+      source: 'lead-in',
+      title,
+      sourceTitle: title,
+      itemType: 'item',
+      servicePosition: 'pre',
+      duration: scoped.leadIn.duration,
+      startsAt: firstTimed.start - scoped.leadIn.duration,
+      alongside: null,
+      ...resolve(title, 'item', 'pre'),
+    });
+  }
+  rows.push(...stepRows);
+
   /**
    * A rehearsal day is the plan times and nothing else, which is exactly what the
-   * build makes of it. Each step runs until the plan says it ends, or until the next
-   * one starts; the last has nothing after it to end against.
+   * build makes of it. Each step runs until the next one starts; the last has nothing
+   * after it, so it keeps the end the plan gave it.
    */
   if (isRehearsalDay) {
-    for (let index = 0; index < derived.length; index++) {
-      const step = derived[index];
-      const end = step.end ?? derived[index + 1]?.start ?? null;
-      step.row.duration = end === null ? 0 : Math.max(0, end - step.start);
-    }
+    timeRun(derived, null);
     return rows;
   }
 
@@ -825,18 +843,14 @@ export function planSheetItems(
 
     /**
      * Each step of the production run lasts until the next one starts, and the last
-     * of them hands over to the run sheet. So the briefing is five minutes because
-     * the broadcast brief follows it, and the broadcast brief is ten because the
-     * prayer meeting back-times to 8:20.
+     * of them hands over to the run sheet. So the sync runs to the 06:30 call time,
+     * the briefing is five minutes because the broadcast brief follows it, and the
+     * broadcast brief is ten because the prayer meeting back-times to 8:20.
      */
-    const runHandsOverAt = preStart;
-    const inClockOrder = [...derived].sort((a, b) => a.start - b.start);
-
-    for (let index = 0; index < inClockOrder.length; index++) {
-      const step = inClockOrder[index];
-      const end = step.end ?? inClockOrder[index + 1]?.start ?? runHandsOverAt;
-      step.row.duration = Math.max(0, end - step.start);
-    }
+    timeRun(
+      [...derived].sort((a, b) => a.start - b.start),
+      preStart,
+    );
   }
 
   return rows;

@@ -9,7 +9,6 @@ import * as Panel from '../../panel-utils/PanelUtils';
 
 export default function EditorSettingsForm() {
   const {
-    defaultDuration,
     linkPrevious,
     defaultTimeStrategy,
     defaultWarnTime,
@@ -17,7 +16,6 @@ export default function EditorSettingsForm() {
     defaultPublic,
     defaultTimerType,
     defaultEndAction,
-    setDefaultDuration,
     setLinkPrevious,
     setTimeStrategy,
     setWarnTime,
@@ -27,7 +25,6 @@ export default function EditorSettingsForm() {
     setDefaultEndAction,
   } = useEditorSettings((state) => state);
 
-  const durationInMs = parseUserTime(defaultDuration);
   const warnTimeInMs = parseUserTime(defaultWarnTime);
   const dangerTimeInMs = parseUserTime(defaultDangerTime);
 
@@ -69,15 +66,6 @@ export default function EditorSettingsForm() {
             </Panel.ListItem>
           </Panel.ListGroup>
           <Panel.ListGroup>
-            <Panel.ListItem>
-              <Panel.Field title='Default duration' description='Default duration for new events' />
-              <TimeInput<'defaultDuration'>
-                name='defaultDuration'
-                submitHandler={(_field, value) => setDefaultDuration(value)}
-                time={durationInMs}
-                placeholder={editorSettingsDefaults.duration}
-              />
-            </Panel.ListItem>
             <Panel.ListItem>
               <Panel.Field title='Timer type' description='Default type of timer for new events' />
               <Select

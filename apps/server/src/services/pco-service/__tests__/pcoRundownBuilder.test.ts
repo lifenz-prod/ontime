@@ -24,6 +24,7 @@ import {
   groupPlanTimesByDay,
   parseTitleTime,
   rehearsalSteps,
+  runEnds,
   toLeadingCapitals,
 } from '../pcoRundownBuilder.js';
 import { localTimeOfDayMs } from '../pcoTime.js';
@@ -251,16 +252,34 @@ describe('the production run, read off the plan', () => {
     const { rundown } = derived();
 
     expect(eventNamed(rundown, 'Service Sync').timeStart).toBe(at(6, 15));
-    expect(eventNamed(rundown, 'Service Sync').timeEnd).toBe(at(6, 25));
+    expect(eventNamed(rundown, 'Call Time - Creative Team').timeStart).toBe(at(6, 30));
     expect(eventNamed(rundown, 'Production Checks').timeEnd).toBe(at(8, 5));
   });
 
-  it('leaves the gap the plan leaves, rather than stretching an entry across it', () => {
+  it('runs each step to the next start, whatever length the plan booked it for', () => {
     const { rundown } = derived();
 
-    expect(eventNamed(rundown, 'Service Sync').timeEnd).toBe(at(6, 25));
-    expect(eventNamed(rundown, 'Call Time - Creative Team').timeStart).toBe(at(6, 30));
-    expect(eventNamed(rundown, 'Call Time - Creative Team').linkStart).toBeNull();
+    // the plan books the sync for 06:15 to 06:25 and the call time for 06:30
+    const sync = eventNamed(rundown, 'Service Sync');
+    expect(sync.timeEnd).toBe(at(6, 30));
+    expect(sync.duration).toBe(at(0, 15));
+    expect(eventNamed(rundown, 'Call Time - Creative Team').linkStart).toBe(sync.id);
+  });
+
+  it('cuts a step short where the next one starts before the plan says it ends', () => {
+    const overrun = planTimes.map((time) =>
+      time.attributes.name === 'Production Checks'
+        ? // booked to 08:15, ten minutes into the briefing at 08:05
+          {
+            ...time,
+            attributes: { ...time.attributes, ends_at: time.attributes.ends_at?.replace(':05:', ':15:') ?? null },
+          }
+        : time,
+    );
+    const { rundown } = buildRundownFromPlan({ plan, planTimes: overrun, items, itemTimes, rules: shippedRules });
+
+    expect(eventNamed(rundown, 'Production Checks').timeEnd).toBe(at(8, 5));
+    expect(eventNamed(rundown, 'Service Briefing').timeStart).toBe(at(8, 5));
   });
 
   it('keeps one row for two rehearsals in different rooms, and records the other in its note', () => {
@@ -356,7 +375,7 @@ describe('the production run, read off the plan', () => {
     expect(eventNamed(rundown, 'Production Checks').hideTimer).toBe(false);
   });
 
-  it('leaves a step out when a rule says to, without stretching the one above it', () => {
+  it('leaves a step out when a rule says to, running the one above it on to the next start', () => {
     const { rundown } = buildRundownFromPlan({
       plan,
       planTimes,
@@ -371,9 +390,10 @@ describe('the production run, read off the plan', () => {
     });
 
     expect(titles(rundown)).not.toContain('Mix Changes');
-    // the row is gone and the gap is left: the plan still says the soundcheck ends at 07:10
-    expect(eventNamed(rundown, 'Vocal Soundcheck').timeEnd).toBe(at(7, 10));
+    // the row is gone and the soundcheck runs on over it, so no gap is left
+    expect(eventNamed(rundown, 'Vocal Soundcheck').timeEnd).toBe(at(7, 15));
     expect(eventNamed(rundown, 'Link Worship Record').timeStart).toBe(at(7, 15));
+    expect(eventNamed(rundown, 'Link Worship Record').linkStart).toBe(eventNamed(rundown, 'Vocal Soundcheck').id);
   });
 
   it('names a timed heading without the time, which is what a rule has to match', () => {
@@ -444,7 +464,7 @@ describe('the inferred service briefing', () => {
 
     expect(briefing.timerType).toBe(TimerType.CountDown);
     expect(briefing.countToEnd).toBe(true);
-    expect(briefing.timeStrategy).toBe(TimeStrategy.LockEnd);
+    expect(briefing.timeStrategy).toBe(TimeStrategy.LockDuration);
   });
 
   it('leaves the stranded briefing header out of the rundown', () => {
@@ -563,7 +583,6 @@ describe('timer rules', () => {
     // regression: an unanchored /message/ caught this row too
     const online = eventNamed(build().rundown, 'Online Pre Service Message');
     expect(online.countToEnd).toBe(true);
-    expect(online.timeStrategy).toBe(TimeStrategy.LockEnd);
   });
 
   it('makes every other timer count down to a time of day', () => {
@@ -574,8 +593,34 @@ describe('timer rules', () => {
     for (const title of ['Doors Open', 'Pre Service Video', 'I Thank God', 'Welcome', 'Meet & Greet']) {
       const event = eventNamed(rundown, title);
       expect(event.countToEnd, `${title} should count to end`).toBe(true);
-      expect(event.timeStrategy, `${title} should be end-anchored`).toBe(TimeStrategy.LockEnd);
     }
+  });
+
+  it('locks the duration of every event, so lengthening one moves the rest rather than shrinking them', () => {
+    const events = build().rundown.filter(isOntimeEvent);
+
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      expect(event.timeStrategy, `${event.title || 'the handover'} should lock its duration`).toBe(
+        TimeStrategy.LockDuration,
+      );
+    }
+  });
+
+  it('locks the duration even where a rule asks for the end', () => {
+    // rules files written before this carry the strategy; it is no longer read
+    const { rundown } = build({
+      rules: {
+        ...rules,
+        defaultEffect: { ...rules.defaultEffect, timeStrategy: TimeStrategy.LockEnd },
+        timerRules: [
+          { name: 'welcome', match: { titleContains: 'welcome' }, effect: { timeStrategy: TimeStrategy.LockEnd } },
+        ],
+      },
+    });
+
+    expect(eventNamed(rundown, 'Welcome').timeStrategy).toBe(TimeStrategy.LockDuration);
+    expect(eventNamed(rundown, 'Doors Open').timeStrategy).toBe(TimeStrategy.LockDuration);
   });
 
   it('carries the PCO description across as the event note', () => {
@@ -1202,8 +1247,8 @@ describe('the corrected rundown', () => {
     // the hour before the first rehearsal time, the one entry not read off the plan
     ['Power On', at(5, 15), at(1, 0)],
     // the production run, read off the plan's rehearsal times
-    ['Service Sync', at(6, 15), at(0, 10)],
-    // note the gap: the plan says 06:25 to 06:30 is nobody's
+    // booked 06:15 to 06:25 in the plan; it runs on to the call time, leaving no gap
+    ['Service Sync', at(6, 15), at(0, 15)],
     ['Call Time - Creative Team', at(6, 30), at(0, 5)],
     // the vocalists rehearse alongside this one; they are in its note
     ['Band Soundcheck + Rehearsal', at(6, 35), at(0, 20)],
@@ -1266,14 +1311,13 @@ describe('the corrected rundown', () => {
     expect(eventNamed(result.rundown, 'Praise & Worship').countToEnd).toBe(true);
   });
 
-  it('links every entry except the first of the morning, the one after the gap and the 11am', () => {
+  it('links every entry except the first of the morning and the 11am', () => {
     const events = result.rundown.filter(isOntimeEvent);
     expect(events[0].title).toBe('Power On');
 
-    // the plan leaves 06:25 to 06:30 to nobody, so the call time starts on its own;
     // the blank cue and the doors it leads to hold the 11am where the plan put it
     const unlinked = events.filter((event) => event.linkStart === null).map((event) => event.title);
-    expect(unlinked).toEqual(['Power On', 'Call Time - Creative Team', '', 'Doors Open']);
+    expect(unlinked).toEqual(['Power On', '', 'Doors Open']);
   });
 
   it('marks every event public', () => {
@@ -1678,7 +1722,23 @@ describe('a time that holds the whole session inside it', () => {
     expect(rehearsalSteps(wednesday, 'Pacific/Auckland')[0].note).toBe('*REHEARSAL REMINDER*');
   });
 
-  it('still treats a single overlap as something running alongside', () => {
+  it('makes a time that starts partway through another a step of its own', () => {
+    const steps = rehearsalSteps(
+      [
+        rehearsalTime('c-1', 'My Favourite Things', '2026-10-28T05:55:00Z', '2026-10-28T06:05:00Z'),
+        rehearsalTime('c-2', 'Choir Call Time', '2026-10-28T06:00:00Z', '2026-10-28T06:05:00Z'),
+      ],
+      'Pacific/Auckland',
+    );
+
+    expect(steps.map((step) => [step.title, step.start])).toEqual([
+      ['My Favourite Things', at(18, 55)],
+      ['Choir Call Time', at(19)],
+    ]);
+    expect(steps[0].note).toBe('');
+  });
+
+  it('treats two times that start together as running alongside each other', () => {
     const steps = rehearsalSteps(
       [
         rehearsalTime('p-1', 'Band Rehearsal', '2026-09-30T05:35:00Z', '2026-09-30T05:55:00Z'),
@@ -1689,6 +1749,27 @@ describe('a time that holds the whole session inside it', () => {
 
     expect(steps).toHaveLength(1);
     expect(steps[0].note).toBe('Vocal Rehearsal');
+  });
+});
+
+describe('where each step of a production run ends', () => {
+  const step = (start: number, end: number | null, takesTime = true) => ({ start, end, takesTime });
+
+  it('ends each step where the next starts, ignoring the end the plan gave it', () => {
+    expect(runEnds([step(at(6, 15), at(6, 25)), step(at(6, 30), at(6, 35))], at(6, 40))).toEqual([
+      at(6, 30),
+      at(6, 40),
+    ]);
+  });
+
+  it('runs a step on over one that takes no row', () => {
+    const ends = runEnds([step(at(7), at(7, 5)), step(at(7, 5), at(7, 10), false), step(at(7, 10), at(7, 15))], null);
+    expect(ends[0]).toBe(at(7, 10));
+  });
+
+  it('lets the last step keep its own end when nothing follows it', () => {
+    expect(runEnds([step(at(19), at(19, 30)), step(at(19, 30), at(21))], null)).toEqual([at(19, 30), at(21)]);
+    expect(runEnds([step(at(19), null)], null)).toEqual([null]);
   });
 });
 
@@ -1720,6 +1801,50 @@ describe('a day of the plan that holds a rehearsal and no service', () => {
   it('says what it built and what it left behind', () => {
     expect(midweek().warnings[0]).toContain('Built 1 entries from the rehearsal on 2026-08-19');
     expect(midweek().warnings[0]).toContain('run sheet belongs to the service');
+  });
+
+  it('runs each step to the next start, leaving no gaps, and lets the last keep its own end', () => {
+    /**
+     * Wednesday 26 August, as a team might type it: the call time booked short of the
+     * rehearsal after it, two rooms starting together, and the choir's call time
+     * landing in the middle of a song. NZST is UTC+12, so 18:30 arrives as 06:30Z.
+     */
+    const time = (id: string, name: string, from: string, to: string): PcoPlanTime => ({
+      type: 'PlanTime',
+      id,
+      attributes: {
+        name,
+        starts_at: `2026-08-26T${from}:00Z`,
+        ends_at: `2026-08-26T${to}:00Z`,
+        time_type: 'rehearsal',
+      },
+    });
+    const wednesday = [
+      time('x-1', 'Call Time', '06:30', '06:35'),
+      time('x-2', 'Band Rehearsal', '06:40', '06:55'),
+      time('x-3', 'Vocal Rehearsal', '06:40', '06:55'),
+      time('x-4', 'My Favourite Things', '06:55', '07:05'),
+      time('x-5', 'Choir Call Time', '07:00', '07:05'),
+      time('x-6', 'Worship Rehearsal', '07:05', '08:00'),
+    ];
+
+    const { rundown } = build({
+      rules: shippedRules,
+      planTimes: [...planTimes, ...wednesday],
+      targetDate: '2026-08-26',
+    });
+    const events = rundown.filter(isOntimeEvent);
+
+    expect(events.map((event) => [event.title, event.timeStart, event.timeEnd])).toEqual([
+      ['Call Time', at(18, 30), at(18, 40)],
+      ['Band Rehearsal', at(18, 40), at(18, 55)],
+      ['My Favourite Things', at(18, 55), at(19)],
+      ['Choir Call Time', at(19), at(19, 5)],
+      // nothing follows the last step, so it keeps the end the plan gave it
+      ['Worship Rehearsal', at(19, 5), at(20)],
+    ]);
+    expect(eventNamed(rundown, 'Band Rehearsal').note).toBe('Vocal Rehearsal');
+    expect(events.slice(1).every((event) => event.linkStart !== null)).toBe(true);
   });
 
   it('refuses a day that holds only staffing call times', () => {

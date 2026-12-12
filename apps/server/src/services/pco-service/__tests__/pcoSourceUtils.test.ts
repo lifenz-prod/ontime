@@ -556,7 +556,8 @@ describe('one plan as the import page lists it', () => {
 
     it('places each one on the clock', () => {
       expect(row('Service Sync')?.startsAt).toBe(6 * 3600_000 + 15 * 60_000);
-      expect(row('Service Sync')?.duration).toBe(10 * 60_000);
+      // booked for ten minutes, but it runs on to the call time at 06:30
+      expect(row('Service Sync')?.duration).toBe(15 * 60_000);
     });
 
     it('opens with the lead-in, ending where the first rehearsal time starts', () => {

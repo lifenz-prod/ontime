@@ -59,8 +59,8 @@ soundchecks, rehearsals, production checks, the briefings — is on the plan as
 | Power on              | nowhere — the one part that is still stated in config   |
 
 So the morning above the run sheet is read, not transcribed. `deriveRehearsalTimes`
-turns each rehearsal time into an entry at the name, start and length the plan
-gives it; `deriveTimedHeaders` reads _SERVICE BRIEFING 8:05am_ and _BROADCAST
+turns each rehearsal time into an entry at the name and start the plan gives it,
+running until the next one starts; `deriveTimedHeaders` reads _SERVICE BRIEFING 8:05am_ and _BROADCAST
 BRIEF 8:10am_, whose times exist only in their title text. Both halves meet
 exactly: the last rehearsal time ends at 8:05, and the briefs hand over to the run
 sheet's first item at 8:20.
@@ -75,10 +75,18 @@ inside Ontime.
 
 Three shapes the plan has that a rundown does not, and what happens to them:
 
-- **Gaps.** The sync ends at 06:25 and the call time starts at 06:30. The plan
-  means it, so the gap survives and the two entries do not link.
+- **Lengths that miss the next start.** The sync is booked 06:15 to 06:25 and the
+  call time starts at 06:30. Start times are what the team keeps right, and the
+  lengths are typed separately and routinely miss, so a rehearsal time's own length
+  is not read: every step runs until the next one starts, and the morning has no
+  gaps. The sync is 15:00 and links into the call time. A step booked past the next
+  start is cut short to meet it in the same way (`runEnds`). The last step of a
+  rehearsal day has nothing after it, and keeps the end the plan gives it.
 - **Overlaps.** The band and the vocalists rehearse in different rooms from 06:35
-  to 06:55. The first keeps the row; the rest go in its note.
+  to 06:55. Times that **start together** run alongside each other: the first keeps
+  the row; the rest go in its note. A time that starts partway through another --
+  the choir's call time at 19:00 inside an 18:55 song -- is the next step instead,
+  with a row of its own.
 - **Staffing call times.** `other` times — kitchen, carpark, the producer's whole
   morning, a dozen more — overlap each other and both services and are never
   entries. They can still anchor a run under `preAnchor: 'plan-time'`.
@@ -134,8 +142,16 @@ morning, which has nothing above it, and the head of each service after the
 first — the handover cue and the cue it leads into. The 11am starts at eleven
 because the plan says so, and linking into it would have a 9am that ran five
 minutes long take the 11am with it. Links are only written where the times already
-meet, so a link never moves an entry — a gap the plan leaves between two rehearsal
-times stays a gap.
+meet, so a link never moves an entry; the production run meets throughout, since
+each step ends where the next starts.
+
+Every event locks its **duration**, whatever the rules say. Lengthen a cue and the
+cues after it move later, each keeping the length the plan gave it — the way
+Planning Center lays out its own run sheet. Locking the end instead would have the
+next cue absorb the change and shrink, and a change longer than that cue would put
+its start past its own end and wrap it round to the next day. Whether a cue
+counts down to a wall clock time (`countToEnd`) is a separate thing and still
+follows the rules. A `timeStrategy` in a rules file is not read.
 
 ### Naming a service
 
@@ -287,6 +303,16 @@ the same interval so a stale token is not retried every tick.
 `POST /data/pco/plan-changes` applies, from a comparison made at that moment rather
 than from anything a client sent, and moves the yardstick on to the plan as it now
 stands.
+
+### Preview
+
+The bar names at most three changes, so it has a **Preview** button listing every
+entry the update would move. The list is `moves` in the same read
+(`pcoPlanPreview.ts`): the patches and the link pass are run over a copy of the
+rundown, the way the rundown cache runs them when the update lands, so it includes
+the entries that only move because they are linked to one the plan changed. Each
+keeps its own length or its end according to its time strategy, which is why the
+preview calls out an entry that keeps its end: its length would change.
 
 ## Recalling a plan
 
@@ -455,8 +481,7 @@ A heading whose title states a time is fully editable, and is named the way the
 entry will be named — _SERVICE BRIEFING_, not _SERVICE BRIEFING 8:05AM_ — because a
 rule written from a row has to match the entry the build makes. `importAs` reaches
 the production run as well, so a step nobody runs can be left out from its row; the
-gap it leaves stays a gap, since the plan still says when the step either side of it
-happens.
+step above it runs on to the next start, so leaving one out never opens a gap.
 
 **Choices are remembered per service type.** A run sheet item means different things
 on different ones — "Message" is forty minutes on Central AM and twenty-five on
@@ -554,9 +579,9 @@ What survives becomes an entry, and the rest of the file shapes it:
   section starts where the run sheet says it starts.
 - `timerRules` — first match wins. `titleContains` is a literal, case-insensitive
   substring and is what the settings panel writes; `titleMatch` is a regex for
-  rules written by hand. An effect can set the timer type, the strategy, the
-  colour, the switches, `title` to rename the event, and `importAs` to decide
-  whether it becomes an event, a block, or nothing at all.
+  rules written by hand. An effect can set the timer type, whether it counts to
+  the end, the colour, the switches, `title` to rename the event, and `importAs`
+  to decide whether it becomes an event, a block, or nothing at all.
 - `serviceTypeRules` — the same rules, keyed by Planning Center service type id and
   applied ahead of `timerRules`. Written by the import page and not meant to be
   edited by hand.
