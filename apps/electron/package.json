@@ -23,6 +23,8 @@
   "scripts": {
     "postinstall": "",
     "lint": "eslint . --quiet",
+    "test": "node --test test/macosVersion.test.js",
+    "test:pipeline": "node --test test/macosVersion.test.js",
     "dev": "wait-on http://localhost:3000 && cross-env NODE_ENV=development electron .",
     "dist-win": "electron-builder --publish=never --x64 --win",
     "dist-mac": "sh native/build.sh && electron-builder --publish=never --mac --x64 --config.directories.output=/tmp/ontime-electron-dist-x64 && electron-builder --publish=never --mac --arm64 --config.directories.output=/tmp/ontime-electron-dist-arm64 && mkdir -p dist && rsync -a /tmp/ontime-electron-dist-x64/ dist/ && rsync -a /tmp/ontime-electron-dist-arm64/ dist/",

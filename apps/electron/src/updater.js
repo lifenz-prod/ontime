@@ -5,18 +5,23 @@
  * to install that release's tag. Only the app on the host machine can do this, browsers
  * on other devices are pointed to the download. We download the installer for this platform,
  * check it, then quit and let a detached helper swap it in and relaunch:
- * - macOS: the signed zip is unpacked, its signature verified and the .app bundle replaced
+ * - macOS: the signed zip is unpacked, checked against this Mac's macOS version, its signature
+ *   verified and the .app bundle replaced
  * - Windows: the NSIS installer runs silently and relaunches the app
  * - Linux: the AppImage file is replaced (only when running from an AppImage)
  */
 
 const { app } = require('electron');
 const { execFile, spawn } = require('child_process');
-const fs = require('fs');
+// Electron's fs treats .asar files as folders, so it fails to delete an unpacked app that holds
+// one (Resources/app.asar): a refused update then reported that error and left the download behind
+const fs = require('original-fs');
 const os = require('os');
 const path = require('path');
 const { pipeline } = require('stream/promises');
 const { Readable, Transform } = require('stream');
+
+const { getMacOSVersionProblem, getMinimumSystemVersion } = require('./macosVersion.js');
 
 const releasesUrl = 'https://github.com/lifenz-prod/ontime/releases/download';
 
@@ -99,6 +104,15 @@ async function prepareMac(zipPath, workDir) {
     throw new Error('The download did not contain the app');
   }
   const newApp = path.join(extractDir, appName);
+
+  // refuse a version this Mac is too old to open, rather than replace a working app with it
+  // plutil -convert reads XML and binary plists alike, on every macOS we have shipped for
+  const plist = await run('plutil', ['-convert', 'xml1', '-o', '-', path.join(newApp, 'Contents', 'Info.plist')]);
+  const versionProblem = getMacOSVersionProblem(getMinimumSystemVersion(plist), process.getSystemVersion());
+  if (versionProblem) {
+    throw new Error(versionProblem);
+  }
+
   // refuse anything that is not intact and signed
   await run('codesign', ['--verify', '--deep', '--strict', newApp]);
 
