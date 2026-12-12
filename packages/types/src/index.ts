@@ -105,7 +105,7 @@ export type { QlabState, QlabSettings } from './definitions/core/Qlab.type.js';
 export type { ServiceProfile, ServiceProfiles } from './definitions/core/ServiceProfiles.type.js';
 
 // ---> Views
-export type { ViewSettings } from './definitions/core/Views.type.js';
+export type { CueNextLabel, ViewSettings } from './definitions/core/Views.type.js';
 export type { TimeFormat } from './definitions/core/TimeFormat.type.js';
 
 // ---> URL Presets

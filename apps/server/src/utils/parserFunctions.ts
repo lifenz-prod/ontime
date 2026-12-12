@@ -153,6 +153,7 @@ export function parseViewSettings(data: Partial<DatabaseModel>, emitError?: Erro
 
   return {
     countdownSource: data.viewSettings.countdownSource === 'mitti' ? 'mitti' : dbModel.viewSettings.countdownSource,
+    cueNextLabel: data.viewSettings.cueNextLabel === 'timer-to' ? 'timer-to' : dbModel.viewSettings.cueNextLabel,
     dangerColor: data.viewSettings.dangerColor ?? dbModel.viewSettings.dangerColor,
     endMessage: data.viewSettings.endMessage ?? dbModel.viewSettings.endMessage,
     freezeEnd: data.viewSettings.freezeEnd ?? dbModel.viewSettings.freezeEnd,

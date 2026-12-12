@@ -6,6 +6,7 @@ import { Request, Response, NextFunction } from 'express';
  */
 export const validateViewSettings = [
   check('countdownSource').optional().isIn(['qlab', 'mitti']).withMessage('countdownSource must be qlab or mitti'),
+  check('cueNextLabel').optional().isIn(['next', 'timer-to']).withMessage('cueNextLabel must be next or timer-to'),
   check('dangerColor').exists().isString().trim().withMessage('dangerColor value must be string'),
   check('endMessage').exists().isString().trim().withMessage('endMessage value must be string'),
   check('freezeEnd').exists().isBoolean().withMessage('freezeEnd value must be boolean'),

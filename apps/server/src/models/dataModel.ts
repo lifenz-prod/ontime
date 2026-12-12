@@ -24,6 +24,7 @@ export const dbModel: DatabaseModel = {
   },
   viewSettings: {
     countdownSource: 'qlab',
+    cueNextLabel: 'next',
     overrideStyles: false,
     normalColor: '#ffffffcc',
     warningColor: '#FFAB33',

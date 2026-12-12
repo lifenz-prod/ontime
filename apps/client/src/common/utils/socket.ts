@@ -1,7 +1,7 @@
 import { Log, RundownCached, RuntimeStore } from 'ontime-types';
 
 import { isProduction, websocketUrl } from '../../externals';
-import { CLIENT_LIST, CUSTOM_FIELDS, REPORT, RUNDOWN, RUNTIME } from '../api/constants';
+import { CLIENT_LIST, CUSTOM_FIELDS, REPORT, RUNDOWN, RUNTIME, VIEW_SETTINGS } from '../api/constants';
 import { invalidateAllCaches } from '../api/utils';
 import { ontimeQueryClient } from '../queryClient';
 import {
@@ -249,6 +249,8 @@ export const connectSocket = () => {
             }
           } else if (target === 'REPORT') {
             ontimeQueryClient.invalidateQueries({ queryKey: REPORT });
+          } else if (target === 'VIEW_SETTINGS') {
+            ontimeQueryClient.invalidateQueries({ queryKey: VIEW_SETTINGS });
           }
           break;
         }

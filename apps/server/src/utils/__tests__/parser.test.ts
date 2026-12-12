@@ -584,6 +584,7 @@ describe('test views import', () => {
     };
     const expectedParsedViewSettings = {
       countdownSource: 'qlab',
+      cueNextLabel: 'next',
       normalColor: '#ffffffcc',
       warningColor: '#FFAB33',
       dangerColor: '#ED3333',
@@ -606,6 +607,16 @@ describe('test views import', () => {
     } as unknown as DatabaseModel;
     const parsed = parseViewSettings(testData);
     expect(parsed).toStrictEqual(dbModel.viewSettings);
+  });
+
+  it('keeps the cue screen label a project chose, and reads anything else as NEXT', () => {
+    const withLabel = (cueNextLabel: unknown) =>
+      parseViewSettings({ viewSettings: { ...dbModel.viewSettings, cueNextLabel } } as unknown as DatabaseModel);
+
+    expect(withLabel('timer-to').cueNextLabel).toBe('timer-to');
+    expect(withLabel('next').cueNextLabel).toBe('next');
+    expect(withLabel('Timer to:').cueNextLabel).toBe('next');
+    expect(withLabel(undefined).cueNextLabel).toBe('next');
   });
 });
 

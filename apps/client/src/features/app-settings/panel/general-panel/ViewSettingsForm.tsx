@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Button, Input, Switch, useDisclosure } from '@chakra-ui/react';
+import { Button, Input, Select, Switch, useDisclosure } from '@chakra-ui/react';
 import { ViewSettings } from 'ontime-types';
 
 import { maybeAxiosError } from '../../../../common/api/utils';
@@ -10,6 +10,7 @@ import { SwatchPickerRHF } from '../../../../common/components/input/colour-inpu
 import ExternalLink from '../../../../common/components/link/external-link/ExternalLink';
 import useInfo from '../../../../common/hooks-query/useInfo';
 import useViewSettings from '../../../../common/hooks-query/useViewSettings';
+import { cueNextLabels } from '../../../../common/utils/cueNextLabel';
 import { preventEscape } from '../../../../common/utils/keyEvent';
 import { isOntimeCloud } from '../../../../externals';
 import * as Panel from '../../panel-utils/PanelUtils';
@@ -172,6 +173,18 @@ export default function ViewSettingsForm() {
                 placeholder='Shown when timer reaches end'
                 {...register('endMessage')}
               />
+            </Panel.ListItem>
+          </Panel.ListGroup>
+          <Panel.ListGroup>
+            <Panel.ListItem>
+              <Panel.Field
+                title='Cue screen label'
+                description='Shown before the next item on every cue screen, Syphon outputs included'
+              />
+              <Select variant='ontime' size='sm' width='10rem' {...register('cueNextLabel')}>
+                <option value='next'>{cueNextLabels.next}</option>
+                <option value='timer-to'>{cueNextLabels['timer-to']}</option>
+              </Select>
             </Panel.ListItem>
           </Panel.ListGroup>
         </Panel.Section>

@@ -25,6 +25,7 @@ describe('safeMerge', () => {
     },
     viewSettings: {
       countdownSource: 'qlab',
+      cueNextLabel: 'next',
       overrideStyles: false,
       freezeEnd: false,
       endMessage: 'existing endMessage',

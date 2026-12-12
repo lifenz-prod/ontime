@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { OntimeEvent, SimpleTimerState } from 'ontime-types';
+import { OntimeEvent, SimpleTimerState, ViewSettings } from 'ontime-types';
 
 import { useWindowTitle } from '../../common/hooks/useWindowTitle';
 import { ViewExtendedTimer } from '../../common/models/TimeManager.type';
 import { useRuntimeStore } from '../../common/stores/runtime';
+import { cueNextLabels } from '../../common/utils/cueNextLabel';
 import { formatTime } from '../../common/utils/time';
 
 import './CuescreenView.scss';
@@ -13,6 +14,7 @@ interface CuescreenViewProps {
   auxTimer: SimpleTimerState;
   eventNow: OntimeEvent | null;
   eventNext: OntimeEvent | null;
+  viewSettings: ViewSettings;
 }
 
 /** Formats milliseconds as mm:ss with no hour component (e.g. 90 minutes → 90:00). */
@@ -25,7 +27,7 @@ function formatMs(ms: number | null): string {
   return `${sign}${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-export default function CuescreenView({ time, auxTimer, eventNow, eventNext }: CuescreenViewProps) {
+export default function CuescreenView({ time, auxTimer, eventNow, eventNext, viewSettings }: CuescreenViewProps) {
   useWindowTitle('Cuescreen');
 
   const countdown = useRuntimeStore((state) => state.countdown);
@@ -46,6 +48,8 @@ export default function CuescreenView({ time, auxTimer, eventNow, eventNext }: C
   const mainTimerDisplay = (isAltarCall || isHideTimer) ? '0:00' : formatMs(time.current);
   const auxTimerColor = isOvertime ? 'red' : 'orange';
   const regularAuxColor = (auxTimer.current ?? 0) < 0 ? 'red' : 'orange';
+
+  const nextLabel = cueNextLabels[viewSettings.cueNextLabel] ?? cueNextLabels.next;
 
   const clock = formatTime(time.clock, { format12: 'h:mm a', format24: 'H:mm' });
 
@@ -76,7 +80,8 @@ export default function CuescreenView({ time, auxTimer, eventNow, eventNext }: C
       observer.observe(eventContainerRef.current);
     }
     return () => observer.disconnect();
-  }, [eventNext?.title, overrideMessage]);
+    // the label's width changes with its wording, which leaves the title less or more room
+  }, [eventNext?.title, overrideMessage, nextLabel]);
 
   return (
     <div className='cuescreen'>
@@ -111,9 +116,7 @@ export default function CuescreenView({ time, auxTimer, eventNow, eventNext }: C
             </>
           ) : (
             <>
-              <span className='cuescreen__title-card__label'>
-                NEXT:&nbsp;
-              </span>
+              <span className='cuescreen__title-card__label'>{nextLabel}&nbsp;</span>
               <span className='cuescreen__title-card__title' style={{ color: timerColor }} ref={nextTitleRef}>
                 {eventNext?.title ?? ''}
               </span>

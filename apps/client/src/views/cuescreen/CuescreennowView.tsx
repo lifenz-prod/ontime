@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { OntimeEvent, SimpleTimerState } from 'ontime-types';
+import { OntimeEvent, SimpleTimerState, ViewSettings } from 'ontime-types';
 
 import { useWindowTitle } from '../../common/hooks/useWindowTitle';
 import { ViewExtendedTimer } from '../../common/models/TimeManager.type';
 import { useRuntimeStore } from '../../common/stores/runtime';
+import { cueNextLabels } from '../../common/utils/cueNextLabel';
 import { formatTime } from '../../common/utils/time';
 
 import './CuescreennowView.scss';
@@ -13,6 +14,7 @@ interface CuescreennowViewProps {
   auxTimer: SimpleTimerState;
   eventNow: OntimeEvent | null;
   eventNext: OntimeEvent | null;
+  viewSettings: ViewSettings;
 }
 
 /** Formats milliseconds as mm:ss with no hour component (e.g. 90 minutes → 90:00). */
@@ -57,7 +59,7 @@ function useAutoScaleTitle(
   }, deps);
 }
 
-export default function CuescreennowView({ time, auxTimer, eventNow, eventNext }: CuescreennowViewProps) {
+export default function CuescreennowView({ time, auxTimer, eventNow, eventNext, viewSettings }: CuescreennowViewProps) {
   useWindowTitle('Cuescreen NOW');
 
   const countdown = useRuntimeStore((state) => state.countdown);
@@ -79,6 +81,8 @@ export default function CuescreennowView({ time, auxTimer, eventNow, eventNext }
   const auxTimerColor = isOvertime ? 'red' : 'orange';
   const regularAuxColor = (auxTimer.current ?? 0) < 0 ? 'red' : 'orange';
 
+  const nextLabel = cueNextLabels[viewSettings.cueNextLabel] ?? cueNextLabels.next;
+
   const clock = formatTime(time.clock, { format12: 'h:mm a', format24: 'H:mm' });
 
   const eventContainerRef = useRef<HTMLDivElement>(null);
@@ -86,7 +90,7 @@ export default function CuescreennowView({ time, auxTimer, eventNow, eventNext }
   const nextTitleRef = useRef<HTMLSpanElement>(null);
 
   useAutoScaleTitle(eventContainerRef, nowTitleRef, [eventNow?.title, overrideMessage]);
-  useAutoScaleTitle(eventContainerRef, nextTitleRef, [eventNext?.title, overrideMessage]);
+  useAutoScaleTitle(eventContainerRef, nextTitleRef, [eventNext?.title, overrideMessage, nextLabel]);
 
   return (
     <div className='cuescreennow'>
@@ -127,7 +131,9 @@ export default function CuescreennowView({ time, auxTimer, eventNow, eventNext }
           )}
         </div>
         <div className='cuescreennow__title-card cuescreennow__title-card--next'>
-          <span className='cuescreennow__title-card__label cuescreennow__title-card__label--next'>NEXT:&nbsp;</span>
+          <span className='cuescreennow__title-card__label cuescreennow__title-card__label--next'>
+            {nextLabel}&nbsp;
+          </span>
           <span className='cuescreennow__title-card__title cuescreennow__title-card__title--next' ref={nextTitleRef}>
             {eventNext?.title ?? ''}
           </span>

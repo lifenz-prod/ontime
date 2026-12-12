@@ -199,6 +199,7 @@ socket. When it changes, you get:
 - `target: "RUNDOWN"` → re-fetch `GET /data/rundown/normalised` if `revision` is greater
   than the `revision` you last stored. Custom field definitions may have changed too.
 - `target: "REPORT"` → re-fetch `GET /data/report`.
+- `target: "VIEW_SETTINGS"` → re-fetch `GET /data/view-settings` (eg the cue screens' label changed).
 - `reload: true` → a whole new project was loaded; invalidate **everything** you cached.
 
 `changes` lists the touched entry ids when the edit was scoped; treat it as a hint, not a
@@ -579,7 +580,7 @@ a read-only consumer; prefer the `/api/change` action in §8 for small live edit
 | `GET /data/project` | `{ title, description, publicUrl, publicInfo, backstageUrl, backstageInfo, projectLogo }` |
 | `GET /data/custom-fields` | `Record<label, { type: 'string'\|'image', colour, label }>` — the *definitions*; values live on each event's `custom` |
 | `GET /data/settings` | `{ app, version, serverPort, editorKey, operatorKey, timeFormat: '12'\|'24', language, endActionDelay }` |
-| `GET /data/view-settings` | `{ countdownSource, dangerColor, endMessage, freezeEnd, normalColor, overrideStyles, warningColor }` |
+| `GET /data/view-settings` | `{ countdownSource, cueNextLabel: 'next'\|'timer-to', dangerColor, endMessage, freezeEnd, normalColor, overrideStyles, warningColor }` — **fork:** `cueNextLabel` is what the cue screens put before the next item, "NEXT:" or "Timer to:"; like `countdownSource` it is optional on POST |
 | `GET /data/session/info` | `{ networkInterfaces, version, serverPort, publicDir }` |
 | `GET /data/session` | `{ startedAt, connectedClients, lastConnection, lastRequest, projectName, playback, timezone }` |
 | `GET /data/report` | Per-event actual start/end report |

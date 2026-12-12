@@ -454,6 +454,7 @@ export const demoDb: DatabaseModel = {
   },
   viewSettings: {
     countdownSource: 'qlab',
+    cueNextLabel: 'next',
     dangerColor: '#ED3333',
     endMessage: '',
     freezeEnd: false,
