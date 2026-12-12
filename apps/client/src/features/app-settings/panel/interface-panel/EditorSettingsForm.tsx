@@ -16,6 +16,7 @@ export default function EditorSettingsForm() {
     defaultPublic,
     defaultTimerType,
     defaultEndAction,
+    followPlayback,
     setLinkPrevious,
     setTimeStrategy,
     setWarnTime,
@@ -23,6 +24,7 @@ export default function EditorSettingsForm() {
     setDefaultPublic,
     setDefaultTimerType,
     setDefaultEndAction,
+    setFollowPlayback,
   } = useEditorSettings((state) => state);
 
   const warnTimeInMs = parseUserTime(defaultWarnTime);
@@ -141,10 +143,7 @@ export default function EditorSettingsForm() {
               <Switch variant='ontime' size='lg' defaultChecked={false} isDisabled />
             </Panel.ListItem>
             <Panel.ListItem>
-              <Panel.Field
-                title='Follow playback'
-                description='Whether view automatically follows the event being played'
-              />
+              <Panel.Field title='Follow playback' description='Run mode always follows the event being played' />
               <Switch variant='ontime' size='lg' defaultChecked isDisabled />
             </Panel.ListItem>
           </Panel.ListGroup>
@@ -162,9 +161,14 @@ export default function EditorSettingsForm() {
             <Panel.ListItem>
               <Panel.Field
                 title='Follow playback'
-                description='Whether view automatically follows the event being played'
+                description='Scroll to the event being played whenever it changes, in the iPad and mobile editors too. Set for this device only'
               />
-              <Switch variant='ontime' size='lg' defaultChecked={false} isDisabled />
+              <Switch
+                variant='ontime'
+                size='lg'
+                isChecked={followPlayback}
+                onChange={(event) => setFollowPlayback(event.target.checked)}
+              />
             </Panel.ListItem>
           </Panel.ListGroup>
         </Panel.Section>

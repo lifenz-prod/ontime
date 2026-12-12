@@ -27,6 +27,7 @@ import { type EventOptions, useEventAction } from '../../common/hooks/useEventAc
 import useFollowComponent from '../../common/hooks/useFollowComponent';
 import { useRundownEditor } from '../../common/hooks/useSocket';
 import { AppMode, useAppMode } from '../../common/stores/appModeStore';
+import { useEditorSettings } from '../../common/stores/editorSettings';
 import { useEntryCopy } from '../../common/stores/entryCopyStore';
 import { cloneEvent } from '../../common/utils/eventsManager';
 
@@ -57,8 +58,14 @@ export default function Rundown({ data, fullOrder }: RundownProps) {
   const { clearSelectedEvents, setSelectedEvents, cursor } = useEventSelection();
 
   const cursorRef = useRef<HTMLDivElement | null>(null);
+  const loadedRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  useFollowComponent({ followRef: cursorRef, scrollRef, doFollow: appMode === AppMode.Run });
+  const scrollToEntry = useFollowComponent({ followRef: cursorRef, scrollRef, doFollow: appMode === AppMode.Run });
+
+  // Run mode moves the cursor onto the event being played, and the view follows the cursor.
+  // Elsewhere the cursor stays where the operator put it, so we only bring the played event into view.
+  const followPlayback = useEditorSettings((state) => state.followPlayback);
+  const followLoaded = appMode !== AppMode.Run && followPlayback;
 
   // DND KIT — TouchSensor with long-press for tablet/mobile support
   const sensors = useSensors(
@@ -234,6 +241,15 @@ export default function Rundown({ data, fullOrder }: RundownProps) {
   }, [order]);
 
   useEffect(() => {
+    if (!followLoaded || !featureData.selectedEventId) {
+      return;
+    }
+    // wait for the row to be drawn, it may only just have been loaded
+    const frame = window.requestAnimationFrame(() => scrollToEntry(loadedRef));
+    return () => window.cancelAnimationFrame(frame);
+  }, [followLoaded, featureData.selectedEventId, scrollToEntry]);
+
+  useEffect(() => {
     // in run mode, we follow selection
     if (appMode !== AppMode.Run || !featureData?.selectedEventId) {
       return;
@@ -332,7 +348,14 @@ export default function Rundown({ data, fullOrder }: RundownProps) {
                   {isEditMode && (hasCursor || isFirst) && <QuickAddBlock previousEventId={previousEntryId} />}
                   <div className={style.entryWrapper} data-testid={`entry-${eventIndex}`}>
                     {isOntimeEvent(entry) && <div className={style.entryIndex}>{eventIndex}</div>}
-                    <div className={style.entry} key={entry.id} ref={hasCursor ? cursorRef : undefined}>
+                    <div
+                      className={style.entry}
+                      key={entry.id}
+                      ref={(element) => {
+                        if (hasCursor) cursorRef.current = element;
+                        if (isLoaded) loadedRef.current = element;
+                      }}
+                    >
                       <RundownEntry
                         type={entry.type}
                         isPast={isPast}

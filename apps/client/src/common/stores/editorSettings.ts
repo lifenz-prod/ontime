@@ -12,6 +12,8 @@ type EditorSettingsStore = {
   defaultPublic: boolean;
   defaultTimerType: TimerType;
   defaultEndAction: EndAction;
+  /** whether the rundown scrolls to the event being played while in edit mode (run mode always does) */
+  followPlayback: boolean;
   setLinkPrevious: (linkPrevious: boolean) => void;
   setTimeStrategy: (timeStrategy: TimeStrategy) => void;
   setWarnTime: (warnTime: string) => void;
@@ -19,6 +21,7 @@ type EditorSettingsStore = {
   setDefaultPublic: (defaultPublic: boolean) => void;
   setDefaultTimerType: (defaultTimerType: TimerType) => void;
   setDefaultEndAction: (defaultEndAction: EndAction) => void;
+  setFollowPlayback: (followPlayback: boolean) => void;
 };
 
 export const editorSettingsDefaults = {
@@ -29,6 +32,7 @@ export const editorSettingsDefaults = {
   isPublic: true,
   timerType: TimerType.CountDown,
   endAction: EndAction.None,
+  followPlayback: true,
 };
 
 enum EditorSettingsKeys {
@@ -39,6 +43,7 @@ enum EditorSettingsKeys {
   DefaultPublic = 'ontime-default-public',
   DefaultTimerType = 'ontime-default-timer-type',
   DefaultEndAction = 'ontime-default-end-action',
+  FollowPlayback = 'ontime-follow-playback',
 }
 
 export const useEditorSettings = create<EditorSettingsStore>((set) => {
@@ -59,6 +64,7 @@ export const useEditorSettings = create<EditorSettingsStore>((set) => {
       localStorage.getItem(EditorSettingsKeys.DefaultEndAction),
       editorSettingsDefaults.endAction,
     ),
+    followPlayback: booleanFromLocalStorage(EditorSettingsKeys.FollowPlayback, editorSettingsDefaults.followPlayback),
 
     setLinkPrevious: (linkPrevious) =>
       set(() => {
@@ -95,6 +101,11 @@ export const useEditorSettings = create<EditorSettingsStore>((set) => {
       set(() => {
         localStorage.setItem(EditorSettingsKeys.DefaultEndAction, String(defaultEndAction));
         return { defaultEndAction };
+      }),
+    setFollowPlayback: (followPlayback) =>
+      set(() => {
+        localStorage.setItem(EditorSettingsKeys.FollowPlayback, String(followPlayback));
+        return { followPlayback };
       }),
   };
 });

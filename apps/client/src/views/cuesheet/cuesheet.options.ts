@@ -33,7 +33,7 @@ export const cuesheetOptions: ViewOption[] = [
         title: 'Follow selected event',
         description: 'Whether the view should automatically scroll to the selected event',
         type: 'boolean',
-        defaultValue: false,
+        defaultValue: true,
       },
       {
         id: 'hidePast',
@@ -92,7 +92,8 @@ function getOptionsFromParams(searchParams: URLSearchParams): CuesheetOptions {
   return {
     showActionMenu: isStringBoolean(searchParams.get('showActionMenu')),
     hideTableSeconds: isStringBoolean(searchParams.get('hideTableSeconds')),
-    followSelected: isStringBoolean(searchParams.get('followSelected')),
+    // on unless the URL turns it off
+    followSelected: searchParams.get('followSelected') !== 'false',
     hidePast: isStringBoolean(searchParams.get('hidePast')),
     hideIndexColumn: isStringBoolean(searchParams.get('hideIndexColumn')),
     showDelayedTimes: isStringBoolean(searchParams.get('showDelayedTimes')),
