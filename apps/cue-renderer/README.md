@@ -40,7 +40,7 @@ blip comes up from cache. That is set at launch, which is why changing the serve
 ```bash
 pnpm --filter ontime-cue-renderer start      # run against the server in Settings
 pnpm --filter ontime-cue-renderer test       # config and health logic
-pnpm --filter ontime-cue-renderer pack:mac   # unsigned arm64 and x64 DMGs in dist/
+pnpm --filter ontime-cue-renderer pack:mac   # unsigned Apple Silicon DMG in dist/
 ```
 
 Config is stored in `~/Library/Application Support/Ontime Cue Renderer/config.json`.
@@ -50,7 +50,10 @@ installs on Windows and Linux carry on without it. Its install step downloads `S
 package's GitHub releases. Frames go from Electron's off-screen renderer to Syphon as shared GPU textures, with no
 copy through memory.
 
-Every release tag attaches signed and notarised DMGs (`ontime-cue-renderer-macOS-arm64.dmg` and `-x64.dmg`) to
-the GitHub Release; the `build_cue_renderer` job in `.github/workflows/build.yml` runs `release:mac`, which signs with
-the main app's certificate and entitlements and notarises through `apps/electron/notarize.cjs`. A local `pack:mac`
-build is unsigned, so its first launch on a new Mac needs right-click → Open.
+Every release tag attaches a signed and notarised DMG, `ontime-cue-renderer-macOS-arm64.dmg`, to the GitHub
+Release. It is built for Apple Silicon only, as every ProPresenter machine it runs on is one. The
+`build_cue_renderer` job in `.github/workflows/build.yml` runs `release:mac`, which signs with the main app's
+certificate and entitlements and notarises through `apps/electron/notarize.cjs`. The job runs on an Intel runner
+(`macos-15-intel`), as Apple Silicon ones are often in short supply and packaging compiles nothing, and tries the
+build up to three times, as signing gives up whenever Apple's timestamp service blinks. A local `pack:mac` build is
+unsigned, so its first launch on a new Mac needs right-click → Open.

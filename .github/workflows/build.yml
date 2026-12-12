@@ -92,8 +92,11 @@ jobs:
   # Signed and notarised with the same certificate and notarize.cjs as the main app.
   build_cue_renderer:
     needs: verify_version
-    # Pinned for the same keychain reason as build_macos
-    runs-on: macos-15
+    # Intel, not macos-15 like build_macos: GitHub is often short of Apple Silicon runners, and in
+    # v4.0.4-beta.5 two re-runs of this job were never given one. Packaging compiles nothing (node-syphon
+    # ships a universal binary), so an Intel runner builds the Apple Silicon app just the same.
+    # Still macOS 15, for build_macos's keychain reason.
+    runs-on: macos-15-intel
 
     steps:
       - uses: actions/checkout@v5
@@ -110,6 +113,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter ontime-cue-renderer --filter ontime-electron
 
+      # Signing fetches a timestamp from Apple for every file, and notarising goes to Apple too. When one of
+      # those services drops out for a moment ("The timestamp service is not available" in v4.0.4-beta.5),
+      # electron-builder abandons the whole build, so try it again from a clean dist/.
       - name: Electron - Build and sign app
         env:
           APPLE_ID: ${{ secrets.APPLEID }}
@@ -117,14 +123,32 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.TEAMID }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: pnpm --filter ontime-cue-renderer release:mac
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf apps/cue-renderer/dist
+            if pnpm --filter ontime-cue-renderer release:mac; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Cue Renderer build attempt $attempt failed, trying again in $((attempt * 60))s"
+              sleep $((attempt * 60))
+            fi
+          done
+          echo "::error::Cue Renderer build failed 3 times"
+          exit 1
         timeout-minutes: 60
 
       # notarize.cjs skips quietly when credentials are missing, so check before attaching anything
       - name: Verify signature and notarisation
         working-directory: apps/cue-renderer/dist
         run: |
-          for app in mac/*.app mac-arm64/*.app; do
+          shopt -s nullglob
+          apps=(mac*/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::No Cue Renderer app was built"
+            exit 1
+          fi
+          for app in "${apps[@]}"; do
             codesign --verify --deep --strict --verbose=2 "$app"
             xcrun stapler validate "$app"
           done
@@ -136,8 +160,8 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           body_path: release-notes/${{ github.ref_name }}.md
           fail_on_unmatched_files: true
+          # Apple Silicon only: the ProPresenter machines are all Apple Silicon
           files: |
-            ./apps/cue-renderer/dist/ontime-cue-renderer-macOS-x64.dmg
             ./apps/cue-renderer/dist/ontime-cue-renderer-macOS-arm64.dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
