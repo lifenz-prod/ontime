@@ -5,6 +5,7 @@ import type { MittiSettings } from 'ontime-types';
 
 import { maybeAxiosError } from '../../../../common/api/utils';
 import Info from '../../../../common/components/info/Info';
+import useFollowSaved from '../../../../common/hooks/useFollowSaved';
 import useMittiSettings, { useMittiSettingsMutation } from '../../../../common/hooks-query/useMittiSettings';
 import { useRuntimeStore } from '../../../../common/stores/runtime';
 import { preventEscape } from '../../../../common/utils/keyEvent';
@@ -26,17 +27,14 @@ export default function MittiPanel() {
   } = useForm<MittiSettings>({
     mode: 'onChange',
     defaultValues: data,
-    values: data,
-    resetOptions: {
-      keepDirtyValues: true,
-    },
   });
+  useFollowSaved(data, isDirty, reset);
 
   const { fields: relayFields, append: appendRelay, remove: removeRelay } = useFieldArray({ control, name: 'relays' });
 
   const onSubmit = async (formData: MittiSettings) => {
     try {
-      await mutateAsync(formData);
+      reset(await mutateAsync(formData));
     } catch (error) {
       const message = maybeAxiosError(error);
       setError('root', { message });

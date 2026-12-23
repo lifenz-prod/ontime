@@ -5,6 +5,7 @@ import { isOntimeBlock, ServiceProfiles } from 'ontime-types';
 import { generateId } from 'ontime-utils';
 
 import { maybeAxiosError } from '../../../../common/api/utils';
+import useFollowSaved from '../../../../common/hooks/useFollowSaved';
 import useRundown from '../../../../common/hooks-query/useRundown';
 import useServiceProfiles, { useServiceProfilesMutation } from '../../../../common/hooks-query/useServiceProfiles';
 import * as Panel from '../../panel-utils/PanelUtils';
@@ -27,6 +28,18 @@ type ProfileForm = {
   services: Array<{ id: string; name: string; offsetStr: string }>;
 };
 
+function toForm(profiles: ServiceProfiles): ProfileForm {
+  return {
+    boundaryBlockId: profiles.boundaryBlockId ?? '',
+    mirrored: profiles.mirrored !== false,
+    services: profiles.services.map((service) => ({
+      id: service.id,
+      name: service.name,
+      offsetStr: msToTimeString(service.offset),
+    })),
+  };
+}
+
 export default function ServiceProfilesPanel() {
   const { data } = useServiceProfiles();
   const { data: rundownData } = useRundown();
@@ -37,16 +50,6 @@ export default function ServiceProfilesPanel() {
     .map((id) => rundownData.rundown[id])
     .filter((entry) => entry && isOntimeBlock(entry) && !entry.generatedFor);
 
-  const defaultValues: ProfileForm = {
-    boundaryBlockId: data.boundaryBlockId ?? '',
-    mirrored: data.mirrored !== false,
-    services: data.services.map((service) => ({
-      id: service.id,
-      name: service.name,
-      offsetStr: msToTimeString(service.offset),
-    })),
-  };
-
   const {
     control,
     handleSubmit,
@@ -54,7 +57,8 @@ export default function ServiceProfilesPanel() {
     reset,
     setError,
     formState: { errors, isSubmitting, isDirty },
-  } = useForm<ProfileForm>({ defaultValues, values: defaultValues, resetOptions: { keepDirtyValues: true } });
+  } = useForm<ProfileForm>({ defaultValues: toForm(data) });
+  useFollowSaved(data, isDirty, (saved) => reset(toForm(saved)));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'services' });
 
@@ -69,8 +73,7 @@ export default function ServiceProfilesPanel() {
           offset: timeStringToMs(service.offsetStr),
         })),
       };
-      await mutateAsync(profiles);
-      reset(formData);
+      reset(toForm(await mutateAsync(profiles)));
     } catch (error) {
       const message = maybeAxiosError(error);
       setError('root', { message });
@@ -87,7 +90,12 @@ export default function ServiceProfilesPanel() {
       <Panel.SubHeader>
         Service Profiles
         <Panel.InlineElements>
-          <Button variant='ontime-ghosted' size='sm' onClick={() => reset()} isDisabled={!isDirty || isSubmitting}>
+          <Button
+            variant='ontime-ghosted'
+            size='sm'
+            onClick={() => reset(toForm(data))}
+            isDisabled={!isDirty || isSubmitting}
+          >
             Revert
           </Button>
           <Button

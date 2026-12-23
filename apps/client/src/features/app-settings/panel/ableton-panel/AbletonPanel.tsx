@@ -8,6 +8,7 @@ import { generateId } from 'ontime-utils';
 import { readAbletonClipPosition } from '../../../../common/api/ableton';
 import { maybeAxiosError } from '../../../../common/api/utils';
 import Info from '../../../../common/components/info/Info';
+import useFollowSaved from '../../../../common/hooks/useFollowSaved';
 import useAbletonSettings, { useAbletonSettingsMutation } from '../../../../common/hooks-query/useAbletonSettings';
 import { useRuntimeStore } from '../../../../common/stores/runtime';
 import { preventEscape } from '../../../../common/utils/keyEvent';
@@ -36,11 +37,8 @@ export default function AbletonPanel() {
   } = useForm<AbletonSettings>({
     mode: 'onChange',
     defaultValues: data,
-    values: data,
-    resetOptions: {
-      keepDirtyValues: true,
-    },
   });
+  useFollowSaved(data, isDirty, reset);
 
   const { fields, append, remove } = useFieldArray({ control, name: 'timers', keyName: 'fieldKey' });
 
@@ -50,7 +48,7 @@ export default function AbletonPanel() {
 
   const onSubmit = async (formData: AbletonSettings) => {
     try {
-      await mutateAsync(formData);
+      reset(await mutateAsync(formData));
     } catch (error) {
       const message = maybeAxiosError(error);
       setError('root', { message });

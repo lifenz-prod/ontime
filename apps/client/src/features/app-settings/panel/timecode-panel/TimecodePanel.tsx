@@ -8,6 +8,7 @@ import { formatTimecode, generateId, parseTimecode } from 'ontime-utils';
 import { getCurrentTimecode } from '../../../../common/api/timecode';
 import { maybeAxiosError } from '../../../../common/api/utils';
 import Info from '../../../../common/components/info/Info';
+import useFollowSaved from '../../../../common/hooks/useFollowSaved';
 import useTimecodeSettings, { useTimecodeSettingsMutation } from '../../../../common/hooks-query/useTimecodeSettings';
 import useTimecodeSetups, { useTimecodeSetupsMutation } from '../../../../common/hooks-query/useTimecodeSetups';
 import { useRuntimeStore } from '../../../../common/stores/runtime';
@@ -38,11 +39,9 @@ export default function TimecodePanel() {
   } = useForm<TimecodeSettings>({
     mode: 'onChange',
     defaultValues: data,
-    values: data,
-    resetOptions: {
-      keepDirtyValues: true,
-    },
   });
+
+  useFollowSaved(data, isDirty, reset);
 
   const { fields, append, remove, move, replace } = useFieldArray({ control, name: 'timers', keyName: 'fieldKey' });
   const [captureError, setCaptureError] = useState('');
@@ -97,7 +96,7 @@ export default function TimecodePanel() {
 
   const onSubmit = async (formData: TimecodeSettings) => {
     try {
-      await mutateAsync(formData);
+      reset(await mutateAsync(formData));
     } catch (error) {
       setError('root', { message: maybeAxiosError(error) });
     }
@@ -310,8 +309,8 @@ export default function TimecodePanel() {
 
         <Panel.Title>Timers</Panel.Title>
         <Panel.Description>
-          Times are hh:mm:ss:ff. To set one, play the timecode to that point and press its target button. Where
-          timers overlap, the one higher in the list wins; use the arrows to change the order.
+          Times are hh:mm:ss:ff. To set one, play the timecode to that point and press its target button. Where timers
+          overlap, the one higher in the list wins; use the arrows to change the order.
         </Panel.Description>
         <div className={style.setups}>
           <div className={style.setupGroup}>
